@@ -36,16 +36,33 @@ test("PUT rejects unknown themes without touching the DB", async () => {
   assert.equal(touched, false);
 });
 
-test("PUT upserts a valid theme", async () => {
+test("PUT upserts a valid theme and answers with the stored value", async () => {
   let args;
   ShopSetting.findOneAndUpdate = (...a) => {
     args = a;
-    return { lean: async () => ({ shop3dTheme: "christmas" }) };
+    // A different value from the request proves the response comes from the saved document.
+    return { lean: async () => ({ shop3dTheme: "tet" }) };
   };
   const r = res();
   await controller.setShop3dTheme({ body: { shop3dTheme: "christmas" } }, r);
   assert.equal(r.statusCode, 200);
-  assert.deepEqual(r.body, { shop3dTheme: "christmas" });
+  assert.deepEqual(r.body, { shop3dTheme: "tet" });
   assert.deepEqual(args[0], { key: "main" });
+  assert.deepEqual(args[1], { $set: { shop3dTheme: "christmas" } });
   assert.equal(args[2].upsert, true);
+  assert.equal(args[2].new, true);
+});
+
+test("GET and PUT log database errors and answer 500", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
+  ShopSetting.findOne = () => ({ lean: async () => { throw new Error("db down"); } });
+  ShopSetting.findOneAndUpdate = () => ({ lean: async () => { throw new Error("db down"); } });
+  const get = res();
+  await controller.getShop3dTheme({}, get);
+  const put = res();
+  await controller.setShop3dTheme({ body: { shop3dTheme: "tet" } }, put);
+  assert.equal(get.statusCode, 500);
+  assert.equal(put.statusCode, 500);
+  assert.equal(logged.mock.callCount(), 2);
+  assert.match(logged.mock.calls[0].arguments[1], /db down/);
 });
