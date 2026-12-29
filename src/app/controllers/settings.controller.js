@@ -5,6 +5,7 @@ const getShop3dTheme = async (req, res) => {
     const doc = await ShopSetting.findOne({ key: "main" }).lean();
     return res.status(200).json({ shop3dTheme: doc?.shop3dTheme || "auto" });
   } catch (error) {
+    console.error("Loading the 3D shop theme failed:", error.message);
     return res.status(500).json({ errorMessage: "Không tải được cài đặt." });
   }
 };
@@ -22,6 +23,7 @@ const setShop3dTheme = async (req, res) => {
     ).lean();
     return res.status(200).json({ shop3dTheme: doc.shop3dTheme });
   } catch (error) {
+    console.error("Saving the 3D shop theme failed:", error.message);
     return res.status(500).json({ errorMessage: "Không lưu được cài đặt." });
   }
 };
