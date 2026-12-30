@@ -25,7 +25,7 @@ const productSchema = new mongoose.Schema(
     },
     vol: {
       type: String,
-      required: true,
+      default: "",
     },
     price: {
       type: String,
