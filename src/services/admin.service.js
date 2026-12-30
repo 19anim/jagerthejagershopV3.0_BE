@@ -22,9 +22,19 @@ const promote = async (user) => {
   await roleModel.updateOne({ _id: role._id }, { $addToSet: { users: user._id } });
 };
 
+const passwordProblem = (password) => ((password || "").length < MIN_PASSWORD ? `Mật khẩu cần ít nhất ${MIN_PASSWORD} ký tự.` : "");
+
+// Devices that are signed in have to sign in again once their short access token runs out.
+const changePassword = async (user, password) => {
+  const problem = passwordProblem(password);
+  if (problem) throw new Error(problem);
+  await userModel.updateOne({ _id: user._id }, { $set: { password: await bcrypt.hash(password, SALT_ROUNDS), refreshToken: "" } });
+};
+
 const createAdmin = async ({ userName, email, password }) => {
   if (!userName?.trim() || !email?.includes("@")) throw new Error("Cần tên đăng nhập và email hợp lệ.");
-  if ((password || "").length < MIN_PASSWORD) throw new Error(`Mật khẩu cần ít nhất ${MIN_PASSWORD} ký tự.`);
+  const problem = passwordProblem(password);
+  if (problem) throw new Error(problem);
   if (await findUser(userName)) throw new Error("Tên đăng nhập đã có.");
   const blank = { receipentName: "", address: "", ward: "", district: "", city: "", phoneNumber: "" };
   const user = await userModel.create({ ...blank, userName, email, password: await bcrypt.hash(password, SALT_ROUNDS), roles: [], refreshToken: "" });
@@ -32,4 +42,4 @@ const createAdmin = async ({ userName, email, password }) => {
   return user;
 };
 
-module.exports = { MIN_PASSWORD, listAdmins, findUser, promote, createAdmin };
+module.exports = { passwordProblem, listAdmins, findUser, promote, createAdmin, changePassword };
