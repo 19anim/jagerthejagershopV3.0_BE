@@ -1,0 +1,85 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+process.env.ACCESS_TOKEN_SECRET = "test-secret";
+const { checkConfig, DEFAULT_CONFIG, startRun, finishRun, readResult } = require("./game.service");
+const { discountFor, weekKey, newCode } = require("./voucher.service");
+const { signQuote, readQuote } = require("./delivery.service");
+const { replay, MAX_TICKS } = require("../game/engine");
+
+test("the rules give the same runs as the web copy", () => {
+  // The same expected runs are in src/utils/game/engine.test.js of the web repository.
+  const every = (n) => Array.from({ length: 200 }, (_, i) => (i + 1) * n);
+  assert.deepEqual([replay(1, []), replay(2027, every(47)), replay(99, every(61))], require("../game/expected-runs.json"));
+});
+
+test("a run is scored on the server and cannot be sent before it was played", () => {
+  const now = 1_800_000_000_000;
+  const { run, seed } = startRun(now);
+  const { ticks, score } = replay(seed, []);
+  assert.throws(() => finishRun({ run, presses: [] }, now + 500), { statusCode: 400 });
+  const done = finishRun({ run, presses: [], score: 99999 }, now + (ticks / 60) * 1000);
+  assert.equal(done.score, score);
+  assert.equal(readResult(done.result).score, score);
+});
+
+test("forged runs, results and press lists are refused", () => {
+  const { run } = startRun();
+  assert.throws(() => finishRun({ run: `${run}x`, presses: [] }), { statusCode: 400 });
+  assert.throws(() => readResult(run), { statusCode: 400 }); // a run is not a result
+  for (const presses of [undefined, "1", [2, 1], [1, 1], [0], [1.5], [MAX_TICKS + 1]]) {
+    assert.throws(() => finishRun({ run, presses }, Date.now() + 9e6), { statusCode: 400 });
+  }
+});
+
+test("the default settings are valid and give nothing away", () => {
+  assert.equal(DEFAULT_CONFIG.rewardsEnabled, false);
+  assert.equal(checkConfig(DEFAULT_CONFIG).error, undefined);
+});
+
+test("bad settings are refused", () => {
+  const withTiers = (tiers) => checkConfig({ ...DEFAULT_CONFIG, tiers });
+  const ship = { score: 500, type: "SHIPPING", amount: 20000 };
+  assert.ok(checkConfig(undefined).error);
+  assert.ok(checkConfig({ ...DEFAULT_CONFIG, weeklyLimit: -1 }).error);
+  assert.ok(checkConfig({ ...DEFAULT_CONFIG, voucherDays: 0 }).error);
+  assert.ok(withTiers([]).error);
+  assert.ok(withTiers([ship, ship]).error);
+  assert.ok(withTiers([{ ...ship, amount: 0 }]).error);
+  assert.ok(withTiers([{ score: 1, type: "BILL", percent: 100 }]).error);
+  assert.ok(withTiers([{ score: 1, type: "FREE" }]).error);
+  assert.ok(withTiers([{ ...ship, categories: [{ $gt: "" }] }]).error);
+});
+
+const glass = { price: 100000, quantity: 1, category: "glass" };
+const bottle = { price: 500000, quantity: 2, category: "bottle" };
+
+test("a shipping voucher never takes off more than the fee", () => {
+  const voucher = { type: "SHIPPING", amount: 50000 };
+  assert.deepEqual(discountFor(voucher, { lines: [bottle], shippingFee: 32000 }), { amount: 32000 });
+  assert.deepEqual(discountFor(voucher, { lines: [bottle], shippingFee: 70000 }), { amount: 50000 });
+});
+
+test("a bill voucher respects its cap, minimum and categories", () => {
+  const cart = { lines: [bottle, glass], shippingFee: 30000 };
+  const bill = { type: "BILL", percent: 10 };
+  assert.equal(discountFor(bill, cart).amount, 110000);
+  assert.equal(discountFor({ ...bill, maxDiscount: 100000 }, cart).amount, 100000);
+  assert.equal(discountFor({ ...bill, categories: ["glass"] }, cart).amount, 10000);
+  assert.equal(discountFor({ ...bill, categories: ["zippo"] }, cart).reason, "CATEGORY");
+  assert.equal(discountFor({ ...bill, minOrder: 2000000 }, cart).reason, "MIN_ORDER");
+  assert.equal(discountFor({ type: "SHIPPING", amount: 20000, categories: ["glass"] }, cart).reason, "CATEGORY");
+});
+
+test("a week starts on Monday, Vietnam time", () => {
+  assert.equal(weekKey(new Date("2027-01-17T16:59:00Z")), "2027-01-11"); // Sunday 23:59 in Vietnam
+  assert.equal(weekKey(new Date("2027-01-17T17:00:00Z")), "2027-01-18");
+  assert.match(newCode(), /^HUOU-[A-Z2-9]{6}$/);
+});
+
+test("a delivery quote only holds for its address", () => {
+  const home = { address: "12 Lê Lợi", ward: "Bến Nghé", district: "Quận 1" };
+  const quote = signQuote(32000, home);
+  assert.equal(readQuote(quote, { ...home, receipentName: "An" }), 32000);
+  assert.throws(() => readQuote(quote, { ...home, district: "Củ Chi" }), { statusCode: 409 });
+  assert.throws(() => readQuote("1", home), { statusCode: 409 });
+});

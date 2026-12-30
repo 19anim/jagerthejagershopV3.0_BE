@@ -1,18 +1,36 @@
 const mongoose = require("mongoose");
 
 // Shop-wide settings, one document (key "main"): the seasonal theme, and which products each season
-// puts in the 3D shop's seasonal corner.
+// puts in the 3D shop's seasonal corner. `game` is the mini game: unset means the defaults in game.service.js.
 const SEASONS = ["tet", "christmas", "midautumn", "halloween"];
 const SHOP3D_THEMES = ["auto", "none", ...SEASONS];
 const MAX_SEASON_PRODUCTS = 6;
 
 const productList = { type: [{ type: mongoose.Schema.Types.ObjectId, ref: "Products" }], default: undefined };
 
+const gameTier = new mongoose.Schema(
+  {
+    score: Number,
+    type: { type: String, enum: ["SHIPPING", "BILL"] },
+    amount: Number,
+    percent: Number,
+    maxDiscount: Number,
+    minOrder: Number,
+    categories: [{ type: mongoose.Schema.Types.ObjectId, ref: "Categories" }],
+  },
+  { _id: false }
+);
+const gameSchema = new mongoose.Schema(
+  { enabled: Boolean, rewardsEnabled: Boolean, weeklyLimit: Number, voucherDays: Number, tiers: [gameTier] },
+  { _id: false }
+);
+
 const shopSettingSchema = new mongoose.Schema(
   {
     key: { type: String, required: true, unique: true, default: "main" },
     shop3dTheme: { type: String, enum: SHOP3D_THEMES, default: "auto" },
     seasonProducts: Object.fromEntries(SEASONS.map((season) => [season, productList])),
+    game: { type: gameSchema, default: undefined },
   },
   { timestamps: true }
 );
