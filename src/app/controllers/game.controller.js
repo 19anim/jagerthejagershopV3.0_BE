@@ -1,6 +1,9 @@
 const voucherModel = require("../../model/voucher.model");
+const gameScoreModel = require("../../model/gameScore.model");
+const orderModel = require("../../model/order.model");
+const statusModel = require("../../model/status.model");
 const gameService = require("../../services/game.service");
-const { DAY_MS, fail, weekKey, newCode, discountFor, usable } = require("../../services/voucher.service");
+const { DAY_MS, fail, weekKey, weekStart, orderKey, newCode, discountFor, usable } = require("../../services/voucher.service");
 const { normalizeInventoryItems, loadLines } = require("./orders.controller");
 
 const DUPLICATE_KEY = 11000;
@@ -18,6 +21,21 @@ const answer = (action) => async (req, res) => {
   }
 };
 
+// What this account may still trade a run for: the free voucher of the week, then one for each order
+// completed this week. Returns undefined when everything has been used.
+const nextClaim = async (user, { orderBonus }, now) => {
+  const week = weekKey(now);
+  if (!(await voucherModel.exists({ user: user._id, week }))) return week;
+  const completed = orderBonus && (await statusModel.findOne({ statusName: "COMPLETED" }).lean());
+  if (!completed) return undefined;
+  const orders = await orderModel
+    .find({ userName: user.userName, isGuess: { $ne: true }, status: completed._id, updatedAt: { $gte: weekStart(now) } })
+    .select("_id").lean();
+  const keys = orders.map(({ _id }) => orderKey(_id));
+  const used = new Set((await voucherModel.find({ user: user._id, week: { $in: keys } }).select("week").lean()).map((voucher) => voucher.week));
+  return keys.find((key) => !used.has(key));
+};
+
 const claim = async ({ user, body }) => {
   const { result, score: tierScore } = body || {};
   const { id: runId, score } = gameService.readResult(result);
@@ -27,10 +45,14 @@ const claim = async ({ user, body }) => {
   if (!tier || score < tier.score) throw fail(400, "Ván này chưa đủ điểm cho mốc quà đã chọn.");
 
   const now = new Date();
-  const week = weekKey(now);
-  if (await voucherModel.exists({ user: user._id, week })) throw fail(409, "Bạn đã nhận mã của tuần này rồi. Thứ Hai quay lại nhé.");
+  const week = await nextClaim(user, config, now);
+  if (!week) {
+    throw fail(409, config.orderBonus
+      ? "Bạn đã nhận mã của tuần này rồi. Mỗi đơn hoàn tất trong tuần được đổi thêm 1 mã, hoặc thứ Hai quay lại nhé."
+      : "Bạn đã nhận mã của tuần này rồi. Thứ Hai quay lại nhé.");
+  }
   if (await voucherModel.exists({ runId })) throw fail(409, "Ván này đã được đổi quà.");
-  if ((await voucherModel.countDocuments({ week })) >= config.weeklyLimit) throw fail(409, "Mã của tuần này đã phát hết. Thứ Hai quay lại nhé.");
+  if ((await voucherModel.countDocuments({ createdAt: { $gte: weekStart(now) } })) >= config.weeklyLimit) throw fail(409, "Mã của tuần này đã phát hết. Thứ Hai quay lại nhé.");
 
   const { score: _tier, ...reward } = tier;
   try {
@@ -46,13 +68,46 @@ const claim = async ({ user, body }) => {
   }
 };
 
+const BOARD_SIZE = 10;
+const BOARD_GAME = "night";
+
+// Enough for a player to know a friend, not enough to find an account.
+const shortName = (name = "") => `${name.slice(0, 2)}***${name.length > 4 ? name.slice(-1) : ""}`;
+
+const readBoard = async (user, now = new Date()) => {
+  const week = { game: BOARD_GAME, week: weekKey(now) };
+  const best = await gameScoreModel.find(week).sort({ score: -1, updatedAt: 1 }).limit(BOARD_SIZE).populate("user", "userName").lean();
+  const board = {
+    rows: best.filter((row) => row.user).map((row) => ({ name: shortName(row.user.userName), score: row.score, isMe: Boolean(user) && String(row.user._id) === String(user._id) })),
+  };
+  const own = user && (await gameScoreModel.findOne({ ...week, user: user._id }).lean());
+  if (!own) return board;
+  return { ...board, best: own.score, rank: 1 + (await gameScoreModel.countDocuments({ ...week, score: { $gt: own.score } })) };
+};
+
+const saveScore = async ({ user, body }) => {
+  const { id: runId, score, game } = gameService.readResult(body?.result);
+  if (game !== BOARD_GAME) throw fail(400, "Trò chơi này không có bảng xếp hạng.");
+  const now = new Date();
+  if (score > 0) {
+    const mine = { user: user._id, game, week: weekKey(now) };
+    try {
+      await gameScoreModel.updateOne(mine, { $setOnInsert: { score, runId } }, { upsert: true });
+      await gameScoreModel.updateOne({ ...mine, score: { $lt: score } }, { $set: { score, runId } });
+    } catch (error) {
+      if (error.code !== DUPLICATE_KEY) throw error; // somebody else already stands there with this very shift
+    }
+  }
+  return readBoard(user, now);
+};
+
 const gameController = {
   getConfig: answer(async () => {
-    const { enabled, theme, rewardsEnabled, voucherDays, tiers } = await gameService.readConfig();
-    return { enabled, theme, rewardsEnabled, voucherDays, tiers };
+    const { enabled, theme, rewardsEnabled, voucherDays, orderBonus, tiers } = await gameService.readConfig();
+    return { enabled, theme, rewardsEnabled, voucherDays, orderBonus, tiers };
   }),
   getAdminConfig: answer(async () => {
-    const [config, givenThisWeek] = [await gameService.readConfig(), await voucherModel.countDocuments({ week: weekKey() })];
+    const [config, givenThisWeek] = [await gameService.readConfig(), await voucherModel.countDocuments({ createdAt: { $gte: weekStart() } })];
     return { ...config, givenThisWeek };
   }),
   setConfig: answer(async ({ body }) => {
@@ -61,13 +116,15 @@ const gameController = {
     await gameService.saveConfig(config);
     return config;
   }),
-  start: answer(async () => {
+  start: answer(async ({ body }) => {
     const { enabled } = await gameService.readConfig();
     if (!enabled) throw fail(409, "Trò chơi đang tạm nghỉ.");
-    return gameService.startRun();
+    return gameService.startRun(undefined, body?.game);
   }),
   finish: answer(async ({ body }) => gameService.finishRun(body || {})),
   claim: answer(claim),
+  board: answer(async ({ user }) => readBoard(user)),
+  saveScore: answer(saveScore),
   myVouchers: answer(async ({ user }) => {
     const vouchers = await voucherModel.find({ user: user._id }).sort({ createdAt: -1 }).limit(20).lean();
     return vouchers.map(toVoucher);

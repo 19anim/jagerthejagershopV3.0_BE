@@ -15,6 +15,13 @@ const weekKey = (now = new Date()) => {
   return new Date(local.getTime() - sinceMonday * DAY_MS).toISOString().slice(0, 10);
 };
 
+const weekStart = (now = new Date()) => new Date(new Date(`${weekKey(now)}T00:00:00Z`).getTime() - VN_OFFSET_MS);
+
+// A voucher earned with a completed order carries the order instead of a week.
+const ORDER_PREFIX = "order:";
+const orderKey = (orderId) => `${ORDER_PREFIX}${orderId}`;
+const isForOrder = ({ week }) => String(week).startsWith(ORDER_PREFIX);
+
 const LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I/L
 const newCode = () => `HUOU-${Array.from({ length: 6 }, () => LETTERS[crypto.randomInt(LETTERS.length)]).join("")}`;
 
@@ -51,7 +58,9 @@ const redeem = async ({ voucherId, user, phoneNumber, lines, shippingFee }) => {
   if (reason) throw fail(409, REASONS[reason]);
   const phone = Number(phoneNumber);
   if (!Number.isFinite(phone)) throw fail(400, "Số điện thoại không hợp lệ.");
-  const recent = await orderModel.exists({
+  // This keeps one person with many accounts from using many free vouchers. One earned by buying is free
+  // to use at once.
+  const recent = !isForOrder(voucher) && await orderModel.exists({
     phoneNumber: phone,
     voucherCode: { $ne: null },
     createdAt: { $gt: new Date(Date.now() - PHONE_DAYS * DAY_MS) },
@@ -64,4 +73,4 @@ const redeem = async ({ voucherId, user, phoneNumber, lines, shippingFee }) => {
 
 const release = (voucher) => voucherModel.updateOne({ _id: voucher._id }, { $set: { usedAt: null } });
 
-module.exports = { DAY_MS, fail, weekKey, newCode, discountFor, usable, redeem, release };
+module.exports = { DAY_MS, fail, weekKey, weekStart, orderKey, isForOrder, newCode, discountFor, usable, redeem, release };

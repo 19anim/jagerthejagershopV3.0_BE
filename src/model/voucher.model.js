@@ -6,6 +6,7 @@ const voucherSchema = new mongoose.Schema(
   {
     code: { type: String, required: true, unique: true },
     user: { type: mongoose.Schema.Types.ObjectId, ref: "Users", required: true },
+    // What it was given for: "2027-01-18" is the free one of that week, "order:<id>" the one for an order.
     week: { type: String, required: true },
     runId: { type: String, required: true, unique: true },
     score: { type: Number, required: true },
@@ -20,7 +21,7 @@ const voucherSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
-voucherSchema.index({ user: 1, week: 1 }, { unique: true }); // one a week for each account
-voucherSchema.index({ week: 1 });
+voucherSchema.index({ user: 1, week: 1 }, { unique: true }); // one a week for each account, and one for each order
+voucherSchema.index({ createdAt: 1 });
 
 module.exports = mongoose.model("Vouchers", voucherSchema);
