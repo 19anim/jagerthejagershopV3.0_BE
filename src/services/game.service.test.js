@@ -2,9 +2,10 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 process.env.ACCESS_TOKEN_SECRET = "test-secret";
 const { checkConfig, DEFAULT_CONFIG, startRun, finishRun, readResult } = require("./game.service");
-const { discountFor, weekKey, newCode } = require("./voucher.service");
+const { discountFor, weekKey, weekStart, orderKey, isForOrder, newCode } = require("./voucher.service");
 const { signQuote, readQuote } = require("./delivery.service");
 const { replay, MAX_TICKS } = require("../game/engine");
+const night = require("../game/night");
 
 test("the rules give the same runs as the web copy", () => {
   // The same expected runs are in src/utils/game/engine.test.js of the web repository.
@@ -12,6 +13,25 @@ test("the rules give the same runs as the web copy", () => {
   assert.deepEqual([replay(1, []), replay(2027, every(47)), replay(99, every(61)), replay(5, every(33))], require("../game/expected-runs.json"));
   const { seed, presses, ...result } = require("../game/expected-long-run.json"); // a good player, with everything in it
   assert.deepEqual(replay(seed, presses), result);
+});
+
+test("the night shift gives the same shifts as the web copy", () => {
+  // The same file is src/utils/night/expected-shifts.json in the web repository.
+  for (const { seed, presses, ...result } of require("../game/expected-shifts.json")) assert.deepEqual(night.replay(seed, presses), result);
+});
+
+test("each run is scored by the rules of its own game", () => {
+  const now = 1_800_000_000_000;
+  const { run, seed } = startRun(now, "night");
+  const { score, ticks } = night.replay(seed, []);
+  assert.throws(() => finishRun({ run, presses: [] }, now + 500), { statusCode: 400 });
+  const { result, ...done } = finishRun({ run, presses: [] }, now + (ticks / 60) * 1000);
+  assert.deepEqual(done, { score });
+  assert.equal(readResult(result).game, "night");
+  for (const unknown of [undefined, "chess", "constructor", { $gt: "" }]) {
+    const other = startRun(now, unknown);
+    assert.equal(readResult(finishRun({ run: other.run, presses: [] }, now + 9e5).result).game, "runner");
+  }
 });
 
 test("a run is scored on the server and cannot be sent before it was played", () => {
@@ -53,6 +73,14 @@ test("bad settings are refused", () => {
   assert.ok(withTiers([{ ...ship, categories: [{ $gt: "" }] }]).error);
 });
 
+test("the shop can choose the night shift and turn the extra voucher for orders off", () => {
+  assert.equal(checkConfig({ ...DEFAULT_CONFIG, theme: "night" }).config.theme, "night");
+  assert.equal(checkConfig({ ...DEFAULT_CONFIG, orderBonus: false }).config.orderBonus, false);
+  assert.ok(checkConfig({ ...DEFAULT_CONFIG, orderBonus: "no" }).error);
+  const { orderBonus, ...older } = DEFAULT_CONFIG;
+  assert.equal(checkConfig(older).config.orderBonus, orderBonus);
+});
+
 test("the look of the game is kept, and an older page that does not send one gets the default", () => {
   assert.equal(checkConfig({ ...DEFAULT_CONFIG, theme: "season" }).config.theme, "season");
   const { theme, ...older } = DEFAULT_CONFIG;
@@ -82,6 +110,9 @@ test("a bill voucher respects its cap, minimum and categories", () => {
 test("a week starts on Monday, Vietnam time", () => {
   assert.equal(weekKey(new Date("2027-01-17T16:59:00Z")), "2027-01-11"); // Sunday 23:59 in Vietnam
   assert.equal(weekKey(new Date("2027-01-17T17:00:00Z")), "2027-01-18");
+  assert.equal(weekStart(new Date("2027-01-20T03:00:00Z")).toISOString(), "2027-01-17T17:00:00.000Z");
+  assert.equal(isForOrder({ week: orderKey("65ea158ceb551b72aace4758") }), true);
+  assert.equal(isForOrder({ week: "2027-01-18" }), false);
   assert.match(newCode(), /^HUOU-[A-Z2-9]{6}$/);
 });
 

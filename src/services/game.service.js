@@ -3,7 +3,11 @@ const jwt = require("jsonwebtoken");
 const mongoose = require("mongoose");
 const { ShopSetting, GAME_THEMES } = require("../model/shopSetting.model");
 const { fail } = require("./voucher.service");
-const { replay, isPressList, TICKS_PER_SECOND } = require("../game/engine");
+const runner = require("../game/engine");
+const night = require("../game/night");
+
+// The rules of each mini game. Pages from before the second game do not say which one they play.
+const RULES = { runner, night };
 
 const MAX_TIERS = 6;
 const RUN_LIFE = "1h";
@@ -16,6 +20,7 @@ const DEFAULT_CONFIG = {
   rewardsEnabled: false,
   weeklyLimit: 30,
   voucherDays: 7,
+  orderBonus: true, // one more voucher for every order completed this week
   tiers: [
     { score: 500, type: "SHIPPING", amount: 20000 },
     { score: 1000, type: "SHIPPING", amount: 50000 },
@@ -39,6 +44,7 @@ const readConfig = async () => {
     rewardsEnabled: config.rewardsEnabled,
     weeklyLimit: config.weeklyLimit,
     voucherDays: config.voucherDays,
+    orderBonus: config.orderBonus !== false,
     tiers: config.tiers.map((tier) => cleanTier({ ...TIER_DEFAULTS, ...tier })),
   };
 };
@@ -48,8 +54,8 @@ const isId = (id) => typeof id === "string" && id.length === 24 && mongoose.isVa
 
 // The settings to store, or an error message for the admin.
 const checkConfig = (body) => {
-  const { enabled, theme = DEFAULT_CONFIG.theme, rewardsEnabled, weeklyLimit, voucherDays, tiers } = body || {};
-  if (typeof enabled !== "boolean" || typeof rewardsEnabled !== "boolean") return { error: "Cài đặt game không hợp lệ." };
+  const { enabled, theme = DEFAULT_CONFIG.theme, rewardsEnabled, weeklyLimit, voucherDays, orderBonus = DEFAULT_CONFIG.orderBonus, tiers } = body || {};
+  if (typeof enabled !== "boolean" || typeof rewardsEnabled !== "boolean" || typeof orderBonus !== "boolean") return { error: "Cài đặt game không hợp lệ." };
   if (!GAME_THEMES.includes(theme)) return { error: "Chủ đề game không hợp lệ." };
   if (!whole(weeklyLimit, 0, 10000)) return { error: "Số mã mỗi tuần phải từ 0 đến 10000." };
   if (!whole(voucherDays, 1, 90)) return { error: "Hạn dùng phải từ 1 đến 90 ngày." };
@@ -70,7 +76,7 @@ const checkConfig = (body) => {
     } else return { error: "Loại quà không hợp lệ." };
     clean.push(tier);
   }
-  return { config: { enabled, theme, rewardsEnabled, weeklyLimit, voucherDays, tiers: clean } };
+  return { config: { enabled, theme, rewardsEnabled, weeklyLimit, voucherDays, orderBonus, tiers: clean } };
 };
 
 const saveConfig = (config) =>
@@ -87,18 +93,20 @@ const read = (use, token) => {
   }
 };
 
-const startRun = (now = Date.now()) => {
+const startRun = (now = Date.now(), wanted = "runner") => {
+  const game = Object.hasOwn(RULES, wanted) ? wanted : "runner";
   const seed = crypto.randomInt(0, 2 ** 31);
-  return { seed, run: sign("run", { id: crypto.randomBytes(12).toString("hex"), seed, at: now }, RUN_LIFE) };
+  return { seed, run: sign("run", { id: crypto.randomBytes(12).toString("hex"), seed, game, at: now }, RUN_LIFE) };
 };
 
 // Replays the run on the server. A run cannot end sooner than it takes to play.
 const finishRun = ({ run, presses }, now = Date.now()) => {
-  const { id, seed, at } = read("run", run);
+  const { id, seed, at, game = "runner" } = read("run", run);
+  const { replay, isPressList, TICKS_PER_SECOND } = RULES[game];
   if (!isPressList(presses)) throw fail(400, "Ván chơi không hợp lệ.");
   const { score, ticks } = replay(seed, presses);
   if (now - at < (ticks / TICKS_PER_SECOND) * 1000 * 0.97) throw fail(400, "Ván chơi không hợp lệ.");
-  return { score, result: sign("result", { id, score }, RESULT_LIFE) };
+  return { score, result: sign("result", { id, score, game }, RESULT_LIFE) };
 };
 
 const readResult = (result) => read("result", result);
