@@ -3,6 +3,8 @@ const userModel = require("../../model/user.model");
 const orderModel = require("../../model/order.model");
 const statusModel = require("../../model/status.model");
 const productModel = require("../../model/product.model");
+const { estimateDelivery, readQuote } = require("../../services/delivery.service");
+const voucherService = require("../../services/voucher.service");
 const DEFAULT_ORDER_STATUS = "CREATED";
 const ADMIN_ROLE = "ADMIN";
 const ORDER_STATUSES = ["CREATED", "CONFIRMED", "SHIPPING", "COMPLETED"];
@@ -61,44 +63,49 @@ const reserveInventory = async (items) => {
   return reservedItems;
 };
 
-const buildOrderMessage = ({ userName, items, total, paymentMethod, shippingFee, discountType, discountValue, source }) => {
-  const cartItemsMessage = items.map((item) => {
-    return `\n${item.quantity} ${item.name}`;
+const buildOrderMessage = ({ userName, lines, total, paymentMethod, shippingFee, discountType, discountValue, voucherCode, voucherDiscount, source }) => {
+  const cartItemsMessage = lines.map((line) => {
+    return `\n${line.quantity} ${line.name}`;
   });
   const extraLines = [];
   if (shippingFee) extraLines.push(`Shipping fee: ${shippingFee} VNĐ`);
   if (discountType) extraLines.push(`Discount: ${discountValue}${discountType === "PERCENT" ? "%" : " VNĐ"}`);
+  if (voucherCode) extraLines.push(`Voucher ${voucherCode}: -${voucherDiscount} VNĐ`);
   if (source === "TELEGRAM") extraLines.push("Source: Telegram");
   const extra = extraLines.length ? `\n${extraLines.join("\n")}` : "";
   return `${userName} has order ${cartItemsMessage}\nTotal: ${total} VNĐ\nPayment method: ${paymentMethod}${extra}`.replaceAll(",", "");
 };
 
-const computeTotalFromProducts = async (listItem, shippingFee, discountType, discountValue) => {
-  const productIds = listItem.map(({ item }) => item);
-  const products = await productModel.find({ _id: { $in: productIds } });
-  const priceById = new Map(products.map((product) => [String(product._id), product.priceInInteger]));
-
-  let subtotal = 0;
-  for (const { item, quantity } of listItem) {
-    const unitPrice = priceById.get(String(item));
-    if (unitPrice === undefined) {
+// Names and prices always come from the database, never from the request.
+const loadLines = async (listItem) => {
+  const products = await productModel.find({ _id: { $in: listItem.map(({ item }) => item) } });
+  const byId = new Map(products.map((product) => [String(product._id), product]));
+  return listItem.map(({ item, quantity }) => {
+    const product = byId.get(String(item));
+    if (!product) {
       const error = new Error("Sản phẩm không tồn tại.");
       error.statusCode = 400;
       throw error;
     }
-    subtotal += unitPrice * quantity;
-  }
+    return { item, quantity, name: product.name, price: product.priceInInteger, category: product.category };
+  });
+};
 
+const computeTotal = (lines, shippingFee, discountType, discountValue) => {
+  const subtotal = lines.reduce((sum, line) => sum + line.price * line.quantity, 0);
   let discountAmount = 0;
   if (discountType === "FLAT") discountAmount = discountValue;
   if (discountType === "PERCENT") discountAmount = Math.round((subtotal * discountValue) / 100);
 
-  const total = Math.max(subtotal - discountAmount, 0) + (shippingFee || 0);
-  return String(total);
+  return Math.max(subtotal - discountAmount, 0) + (shippingFee || 0);
 };
 
+// "560.000" and "560,000" are both 560000.
+const digits = (value) => Number(String(value).replace(/\D/g, ""));
+
 // Shared order-creation flow used by both the website checkout and the Telegram bot.
-// When `total` is omitted, it is computed server-side from product prices, shippingFee, and discount.
+// The total is always computed here, from product prices, shippingFee and discount. `expectedTotal` is
+// what the buyer saw: when it differs, the order is refused instead of charging something else.
 const createOrder = async ({
   userName,
   isGuess,
@@ -109,31 +116,44 @@ const createOrder = async ({
   district,
   city,
   items,
-  total,
+  expectedTotal,
   paymentMethod,
   shippingFee = 0,
   discountType = null,
   discountValue = 0,
+  voucherId = null,
+  user = null,
   source = "WEB",
 }) => {
   let reservedItems = [];
+  let redeemed = null;
   try {
     const userDocument = await userModel.findOne({ userName });
     const defaultStatusDocument = await statusModel.findOne({ statusName: DEFAULT_ORDER_STATUS });
 
     const listItem = normalizeInventoryItems(items);
-    const resolvedTotal = total !== undefined && total !== null
-      ? total
-      : await computeTotalFromProducts(listItem, shippingFee, discountType, discountValue);
+    const lines = await loadLines(listItem);
+    if (voucherId) redeemed = await voucherService.redeem({ voucherId, user, phoneNumber, lines, shippingFee });
+    const voucherCode = redeemed?.voucher.code || null;
+    const voucherDiscount = redeemed?.amount || 0;
+    const amount = Math.max(computeTotal(lines, shippingFee, discountType, discountValue) - voucherDiscount, 0);
+    if (expectedTotal !== undefined && expectedTotal !== null && digits(expectedTotal) !== amount) {
+      const error = new Error("Giá vừa thay đổi. Vui lòng tải lại trang và kiểm tra giỏ hàng.");
+      error.statusCode = 409;
+      throw error;
+    }
+    const total = source === "WEB" ? amount.toLocaleString("vi-VN") : String(amount);
 
     const orderMessage = buildOrderMessage({
       userName,
-      items,
-      total: resolvedTotal,
+      lines,
+      total,
       paymentMethod,
       shippingFee,
       discountType,
       discountValue,
+      voucherCode,
+      voucherDiscount,
       source,
     });
 
@@ -145,13 +165,15 @@ const createOrder = async ({
       district,
       city,
       items: listItem,
-      total: resolvedTotal,
+      total,
       userName,
       isGuess,
       paymentMethod,
       shippingFee,
       discountType,
       discountValue,
+      voucherCode,
+      voucherDiscount,
       source,
       status: defaultStatusDocument._id,
     });
@@ -159,6 +181,7 @@ const createOrder = async ({
     reservedItems = await reserveInventory(listItem);
     const savedOrder = await newOrder.save();
     reservedItems = [];
+    redeemed = null;
     if (userDocument) {
       await userDocument.updateOne({ $push: { orders: savedOrder._id } });
     }
@@ -171,6 +194,7 @@ const createOrder = async ({
     return savedOrder;
   } catch (error) {
     await releaseInventory(reservedItems);
+    if (redeemed) await voucherService.release(redeemed.voucher);
     throw error;
   }
 };
@@ -252,12 +276,13 @@ const orderController = {
     try {
       // Get data from request body
       const { order } = req.body;
-      const { userInfor, items, total, paymentMethod } = order;
+      const { userInfor, items, total, paymentMethod, deliveryQuote, voucherId } = order;
       const userName = req.user?.userName || "Guess";
       if (!Array.isArray(items) || items.length === 0) {
         return res.status(400).json({ errorMessage: "Giỏ hàng đang trống." });
       }
       const { receipentName, phoneNumber, address, ward, district, city } = userInfor;
+      const shippingFee = deliveryQuote ? readQuote(deliveryQuote, userInfor) : await estimateDelivery(userInfor);
 
       const savedOrder = await createOrder({
         userName,
@@ -269,8 +294,11 @@ const orderController = {
         district,
         city,
         items,
-        total,
+        expectedTotal: total,
         paymentMethod,
+        shippingFee,
+        voucherId,
+        user: req.user,
         source: "WEB",
       });
       res.status(200).json(savedOrder);
@@ -282,3 +310,5 @@ const orderController = {
 
 module.exports = orderController;
 module.exports.createOrder = createOrder;
+module.exports.normalizeInventoryItems = normalizeInventoryItems;
+module.exports.loadLines = loadLines;

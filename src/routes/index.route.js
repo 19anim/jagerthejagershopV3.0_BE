@@ -8,6 +8,7 @@ const deliveryRouter = require("../routes/delivery.route");
 const telegramRouter = require("../routes/telegram.route");
 const assetsRouter = require("../routes/assets.route");
 const settingsRouter = require("../routes/settings.route");
+const gameRouter = require("../routes/game.route");
 
 const route = (app) => {
   app.get("/health", (req, res) => {
@@ -23,6 +24,7 @@ const route = (app) => {
   app.use("/api/telegram", telegramRouter);
   app.use("/api/assets", assetsRouter);
   app.use("/api/settings", settingsRouter);
+  app.use("/api/game", gameRouter);
   app.use("/", (req, res) => {
     res.send("Index page");
   });

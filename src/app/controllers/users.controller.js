@@ -37,9 +37,8 @@ const userController = {
       } else {
         const refreshToken = suid(32);
         const hashPassword = bcrypt.hashSync(req.body.password, SALT_ROUNDS);
-        const role = !req.body.role
-          ? await roleModel.findOne({ role: NORMAL_USER_ROLE })
-          : await roleModel.findOne({ role: req.body.role });
+        // Anyone can call this, so the role never comes from the request.
+        const role = await roleModel.findOne({ role: NORMAL_USER_ROLE });
         const userInforToSave = {
           email: userInfor.email,
           userName: userInfor.userName,
