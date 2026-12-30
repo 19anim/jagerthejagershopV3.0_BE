@@ -9,7 +9,9 @@ const { replay, MAX_TICKS } = require("../game/engine");
 test("the rules give the same runs as the web copy", () => {
   // The same expected runs are in src/utils/game/engine.test.js of the web repository.
   const every = (n) => Array.from({ length: 200 }, (_, i) => (i + 1) * n);
-  assert.deepEqual([replay(1, []), replay(2027, every(47)), replay(99, every(61))], require("../game/expected-runs.json"));
+  assert.deepEqual([replay(1, []), replay(2027, every(47)), replay(99, every(61)), replay(5, every(33))], require("../game/expected-runs.json"));
+  const { seed, presses, ...result } = require("../game/expected-long-run.json"); // a good player, with everything in it
+  assert.deepEqual(replay(seed, presses), result);
 });
 
 test("a run is scored on the server and cannot be sent before it was played", () => {
@@ -40,6 +42,7 @@ test("bad settings are refused", () => {
   const withTiers = (tiers) => checkConfig({ ...DEFAULT_CONFIG, tiers });
   const ship = { score: 500, type: "SHIPPING", amount: 20000 };
   assert.ok(checkConfig(undefined).error);
+  assert.ok(checkConfig({ ...DEFAULT_CONFIG, theme: "easter" }).error);
   assert.ok(checkConfig({ ...DEFAULT_CONFIG, weeklyLimit: -1 }).error);
   assert.ok(checkConfig({ ...DEFAULT_CONFIG, voucherDays: 0 }).error);
   assert.ok(withTiers([]).error);
@@ -48,6 +51,12 @@ test("bad settings are refused", () => {
   assert.ok(withTiers([{ score: 1, type: "BILL", percent: 100 }]).error);
   assert.ok(withTiers([{ score: 1, type: "FREE" }]).error);
   assert.ok(withTiers([{ ...ship, categories: [{ $gt: "" }] }]).error);
+});
+
+test("the look of the game is kept, and an older page that does not send one gets the default", () => {
+  assert.equal(checkConfig({ ...DEFAULT_CONFIG, theme: "season" }).config.theme, "season");
+  const { theme, ...older } = DEFAULT_CONFIG;
+  assert.equal(checkConfig(older).config.theme, theme);
 });
 
 const glass = { price: 100000, quantity: 1, category: "glass" };

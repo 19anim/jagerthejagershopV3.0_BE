@@ -4,7 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "start": "nodemon ./src/index.js"
+    "start": "nodemon ./src/index.js",
+    "create-admin": "node src/scripts/createAdmin.js"
   },
   "author": "",
   "license": "ISC",

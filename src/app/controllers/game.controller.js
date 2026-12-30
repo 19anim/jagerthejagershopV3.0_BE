@@ -48,8 +48,8 @@ const claim = async ({ user, body }) => {
 
 const gameController = {
   getConfig: answer(async () => {
-    const { enabled, rewardsEnabled, voucherDays, tiers } = await gameService.readConfig();
-    return { enabled, rewardsEnabled, voucherDays, tiers };
+    const { enabled, theme, rewardsEnabled, voucherDays, tiers } = await gameService.readConfig();
+    return { enabled, theme, rewardsEnabled, voucherDays, tiers };
   }),
   getAdminConfig: answer(async () => {
     const [config, givenThisWeek] = [await gameService.readConfig(), await voucherModel.countDocuments({ week: weekKey() })];

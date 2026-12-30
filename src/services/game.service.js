@@ -1,7 +1,7 @@
 const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
 const mongoose = require("mongoose");
-const { ShopSetting } = require("../model/shopSetting.model");
+const { ShopSetting, GAME_THEMES } = require("../model/shopSetting.model");
 const { fail } = require("./voucher.service");
 const { replay, isPressList, TICKS_PER_SECOND } = require("../game/engine");
 
@@ -12,6 +12,7 @@ const RESULT_LIFE = "24h";
 // Handing out vouchers is off until the shop turns it on.
 const DEFAULT_CONFIG = {
   enabled: true,
+  theme: "tet",
   rewardsEnabled: false,
   weeklyLimit: 30,
   voucherDays: 7,
@@ -34,6 +35,7 @@ const readConfig = async () => {
   const config = { ...DEFAULT_CONFIG, ...saved };
   return {
     enabled: config.enabled,
+    theme: config.theme,
     rewardsEnabled: config.rewardsEnabled,
     weeklyLimit: config.weeklyLimit,
     voucherDays: config.voucherDays,
@@ -46,8 +48,9 @@ const isId = (id) => typeof id === "string" && id.length === 24 && mongoose.isVa
 
 // The settings to store, or an error message for the admin.
 const checkConfig = (body) => {
-  const { enabled, rewardsEnabled, weeklyLimit, voucherDays, tiers } = body || {};
+  const { enabled, theme = DEFAULT_CONFIG.theme, rewardsEnabled, weeklyLimit, voucherDays, tiers } = body || {};
   if (typeof enabled !== "boolean" || typeof rewardsEnabled !== "boolean") return { error: "Cài đặt game không hợp lệ." };
+  if (!GAME_THEMES.includes(theme)) return { error: "Chủ đề game không hợp lệ." };
   if (!whole(weeklyLimit, 0, 10000)) return { error: "Số mã mỗi tuần phải từ 0 đến 10000." };
   if (!whole(voucherDays, 1, 90)) return { error: "Hạn dùng phải từ 1 đến 90 ngày." };
   if (!Array.isArray(tiers) || tiers.length < 1 || tiers.length > MAX_TIERS) return { error: `Cần từ 1 đến ${MAX_TIERS} mốc điểm.` };
@@ -67,7 +70,7 @@ const checkConfig = (body) => {
     } else return { error: "Loại quà không hợp lệ." };
     clean.push(tier);
   }
-  return { config: { enabled, rewardsEnabled, weeklyLimit, voucherDays, tiers: clean } };
+  return { config: { enabled, theme, rewardsEnabled, weeklyLimit, voucherDays, tiers: clean } };
 };
 
 const saveConfig = (config) =>
