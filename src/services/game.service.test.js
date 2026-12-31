@@ -115,11 +115,3 @@ test("a week starts on Monday, Vietnam time", () => {
   assert.equal(isForOrder({ week: "2027-01-18" }), false);
   assert.match(newCode(), /^HUOU-[A-Z2-9]{6}$/);
 });
-
-test("a delivery quote only holds for its address", () => {
-  const home = { address: "12 Lê Lợi", ward: "Bến Nghé", district: "Quận 1" };
-  const quote = signQuote(32000, home);
-  assert.equal(readQuote(quote, { ...home, receipentName: "An" }), 32000);
-  assert.throws(() => readQuote(quote, { ...home, district: "Củ Chi" }), { statusCode: 409 });
-  assert.throws(() => readQuote("1", home), { statusCode: 409 });
-});

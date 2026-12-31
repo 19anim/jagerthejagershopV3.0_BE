@@ -1,14 +1,21 @@
-const { estimateDelivery, signQuote } = require("../../services/delivery.service");
+const { deliveryConfig, saveRates, estimateDelivery, signQuote } = require("../../services/delivery.service");
+
+const answer = (work) => async (req, res) => {
+  try {
+    return res.status(200).json(await work(req));
+  } catch (error) {
+    if (!error.statusCode) console.error("Delivery request failed:", error.message);
+    return res.status(error.statusCode || 500).json({ errorMessage: error.statusCode ? error.message : "Không thể tính phí giao hàng." });
+  }
+};
 
 const deliveryController = {
-  estimate: async (req, res) => {
-    try {
-      const deliveryPrice = await estimateDelivery(req.body);
-      return res.status(200).json({ deliveryPrice, quote: signQuote(deliveryPrice, req.body) });
-    } catch (error) {
-      return res.status(error.statusCode || 500).json({ errorMessage: error.message });
-    }
-  },
+  config: answer(() => deliveryConfig()),
+  saveConfig: answer((req) => saveRates(req.body)),
+  estimate: answer(async (req) => {
+    const fee = await estimateDelivery(req.body);
+    return { deliveryPrice: fee ?? 0, isPending: fee === null, quote: signQuote(fee, req.body) };
+  }),
 };
 
 module.exports = deliveryController;

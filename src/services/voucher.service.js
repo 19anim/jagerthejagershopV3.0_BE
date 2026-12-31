@@ -56,6 +56,7 @@ const redeem = async ({ voucherId, user, phoneNumber, lines, shippingFee }) => {
   if (!voucher) throw fail(409, "Mã giảm giá đã dùng hoặc hết hạn.");
   const { amount, reason } = discountFor(voucher, { lines, shippingFee });
   if (reason) throw fail(409, REASONS[reason]);
+  if (amount <= 0) throw fail(409, "Mã này chưa giảm được gì cho đơn này, bạn hãy để dành."); // a shipping code while the fee is still open
   const phone = Number(phoneNumber);
   if (!Number.isFinite(phone)) throw fail(400, "Số điện thoại không hợp lệ.");
   // This keeps one person with many accounts from using many free vouchers. One earned by buying is free
