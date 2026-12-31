@@ -147,10 +147,10 @@ const readQuote = (quote, address, items = []) => {
   try {
     decoded = jwt.verify(quote, secret(), { algorithms: ["HS256"] });
   } catch (error) {
-    throw fail(409, "Phí giao hàng đã hết hạn, vui lòng mở lại giỏ hàng để cập nhật.");
+    throw fail(409, "Phí giao hàng đã cập nhật, vui lòng xem lại tổng tiền rồi đặt lại.");
   }
   const { by, fee, grams, to } = decoded;
-  if (to !== target(by, address, items)) throw fail(409, "Giỏ hàng hoặc địa chỉ đã thay đổi, vui lòng mở lại giỏ hàng để cập nhật phí giao.");
+  if (to !== target(by, address, items)) throw fail(409, "Giỏ hàng hoặc địa chỉ đã thay đổi, vui lòng xem lại phí giao rồi đặt lại.");
   return { by, fee, grams };
 };
 
@@ -158,7 +158,7 @@ const readQuote = (quote, address, items = []) => {
 const checkSlowOpen = async (by, now) => {
   if (by !== "GRAB_4H") return;
   const rates = await loadRates();
-  if (!isSlowOpen(rates, now)) throw fail(409, `Giao trong 4 tiếng chỉ nhận đơn từ ${rates.slow.from}h đến ${rates.slow.until}h. Vui lòng quay lại giỏ hàng để chọn giao nhanh.`);
+  if (!isSlowOpen(rates, now)) throw fail(409, `Giao trong 4 tiếng chỉ nhận đơn từ ${rates.slow.from}h đến ${rates.slow.until}h. Vui lòng xem lại phí giao nhanh rồi đặt lại.`);
 };
 
 module.exports = { WARDS, PROVINCES, DEFAULT_RATES, grabFee, slowFee, isSlowOpen, checkSlowOpen, ghnFee, gramsOf, deliveryConfig, saveRates, estimateDelivery, signQuote, readQuote };
