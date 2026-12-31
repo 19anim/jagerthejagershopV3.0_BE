@@ -18,6 +18,8 @@ const res = () => ({
 const productId = "64b000000000000000000001";
 const userInfor = { receipentName: "An", phoneNumber: "0900000001", address: "12 Lê Lợi", ward: "Phường Bến Thành" };
 
+const grab = (fee) => signQuote({ by: "GRAB", fee, grams: null }, userInfor);
+
 const place = async (order) => {
   const saved = [];
   userModel.findOne = async () => null;
@@ -27,7 +29,7 @@ const place = async (order) => {
   orderModel.prototype.save = async function save() { saved.push(this); return this; };
   const r = res();
   const items = [{ _id: productId, quantity: 2, name: "Chai 700ml", priceInInteger: 1 }];
-  await placeOrderAndSendMessage({ body: { order: { userInfor, items, paymentMethod: "CASH", deliveryQuote: signQuote(32000, userInfor), ...order } } }, r);
+  await placeOrderAndSendMessage({ body: { order: { userInfor, items, paymentMethod: "CASH", deliveryQuote: grab(32000), ...order } } }, r);
   return { r, saved };
 };
 
@@ -38,8 +40,20 @@ test("the total comes from database prices, not from the request", async () => {
   assert.equal(saved[0].shippingFee, 32000);
 });
 
+test("an order to another province goes by GHN, for the goods the fee was made for", async () => {
+  const hanoi = { ...userInfor, city: "Hà Nội", ward: "Cầu Giấy" };
+  const quote = (quantity) => signQuote({ by: "GHN", fee: 65000, grams: 2780 }, hanoi, [{ _id: productId, quantity }]);
+  const { r, saved } = await place({ total: "925.000", userInfor: hanoi, deliveryQuote: quote(2) });
+  assert.equal(r.statusCode, 200);
+  assert.equal(saved[0].shippingMethod, "GHN");
+  assert.equal(saved[0].shippingGrams, 2780);
+  assert.equal(saved[0].city, "Hà Nội");
+  assert.equal((await place({ total: "925.000", userInfor: hanoi, deliveryQuote: quote(1) })).r.statusCode, 409);
+  assert.equal((await place({ total: "925.000", userInfor: { ...hanoi, ward: "" }, deliveryQuote: quote(2) })).r.statusCode, 400);
+});
+
 test("a far ward is ordered without the fee, and says so", async () => {
-  const { r, saved } = await place({ total: "860.000", deliveryQuote: signQuote(null, userInfor) });
+  const { r, saved } = await place({ total: "860.000", deliveryQuote: grab(null) });
   assert.equal(r.statusCode, 200);
   assert.equal(saved[0].shippingFee, 0);
   assert.equal(saved[0].shippingPending, true);

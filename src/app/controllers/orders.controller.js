@@ -63,11 +63,12 @@ const reserveInventory = async (items) => {
   return reservedItems;
 };
 
-const buildOrderMessage = ({ userName, lines, total, paymentMethod, shippingFee, shippingPending, phoneNumber, ward, discountType, discountValue, voucherCode, voucherDiscount, source }) => {
+const buildOrderMessage = ({ userName, lines, total, paymentMethod, shippingFee, shippingPending, shippingMethod, shippingGrams, phoneNumber, ward, city, discountType, discountValue, voucherCode, voucherDiscount, source }) => {
   const cartItemsMessage = lines.map((line) => {
     return `\n${line.quantity} ${line.name}`;
   });
   const extraLines = [];
+  if (shippingMethod === "GHN") extraLines.push(`Send with GHN: about ${(shippingGrams / 1000).toFixed(1)} kg to ${ward} - ${city}`);
   if (shippingPending) extraLines.push(`Shipping fee: NOT INCLUDED. Tell the buyer (${phoneNumber}, ${ward})`);
   if (shippingFee) extraLines.push(`Shipping fee: ${shippingFee} VNĐ`);
   if (discountType) extraLines.push(`Discount: ${discountValue}${discountType === "PERCENT" ? "%" : " VNĐ"}`);
@@ -121,6 +122,8 @@ const createOrder = async ({
   paymentMethod,
   shippingFee = 0,
   shippingPending = false,
+  shippingMethod = null,
+  shippingGrams = null,
   discountType = null,
   discountValue = 0,
   voucherId = null,
@@ -153,8 +156,11 @@ const createOrder = async ({
       paymentMethod,
       shippingFee,
       shippingPending,
+      shippingMethod,
+      shippingGrams,
       phoneNumber,
       ward,
+      city,
       discountType,
       discountValue,
       voucherCode,
@@ -176,6 +182,8 @@ const createOrder = async ({
       paymentMethod,
       shippingFee,
       shippingPending,
+      shippingMethod,
+      shippingGrams,
       discountType,
       discountValue,
       voucherCode,
@@ -289,10 +297,10 @@ const orderController = {
       }
       const { receipentName, address, ward, district, city } = userInfor || {};
       const phoneNumber = String(userInfor?.phoneNumber ?? "").replace(/[\s.-]/g, "");
-      if (!receipentName || !address || !/^\+?\d{9,12}$/.test(phoneNumber)) {
+      if (!receipentName || !address || !ward || !/^\+?\d{9,12}$/.test(phoneNumber)) {
         return res.status(400).json({ errorMessage: "Vui lòng nhập tên, số điện thoại và địa chỉ nhận hàng." });
       }
-      const fee = deliveryQuote ? readQuote(deliveryQuote, userInfor) : await estimateDelivery(userInfor);
+      const { by, fee, grams } = deliveryQuote ? readQuote(deliveryQuote, userInfor, items) : await estimateDelivery(userInfor, items);
 
       const savedOrder = await createOrder({
         userName,
@@ -308,6 +316,8 @@ const orderController = {
         paymentMethod,
         shippingFee: fee ?? 0,
         shippingPending: fee === null,
+        shippingMethod: by,
+        shippingGrams: grams,
         voucherId,
         user: req.user,
         source: "WEB",

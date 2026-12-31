@@ -13,8 +13,9 @@ const deliveryController = {
   config: answer(() => deliveryConfig()),
   saveConfig: answer((req) => saveRates(req.body)),
   estimate: answer(async (req) => {
-    const fee = await estimateDelivery(req.body);
-    return { deliveryPrice: fee ?? 0, isPending: fee === null, quote: signQuote(fee, req.body) };
+    const { items } = req.body;
+    const delivery = await estimateDelivery(req.body, items);
+    return { deliveryPrice: delivery.fee ?? 0, isPending: delivery.fee === null, by: delivery.by, grams: delivery.grams, quote: signQuote(delivery, req.body, items) };
   }),
 };
 
