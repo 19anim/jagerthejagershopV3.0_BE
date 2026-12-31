@@ -14,12 +14,17 @@ const QUOTE_LIFE = "2h";
 const DEFAULT_RATES = {
   // GrabExpress "Nhanh" in Ho Chi Minh City, grab.com/vn, updated 8 July 2026.
   firstKm: 2, firstFee: 13711, perKm: 4742, maxKm: 20,
+  // The slower and cheaper GrabExpress ("Tiết Kiệm" on the same page): one price up to 5, 10, 15 and 20 km. Grab
+  // takes these from 8:00; the shop stops at 14:00, as later ones may find no driver.
+  slow: { to5: 19636, to10: 21600, to15: 30436, to20: 36327, perKm: 3927, from: 8, until: 14 },
   // GHN without a contract, ghn.vn/pages/dich-vu-giao-hang, read 31 December 2026. The prices outside the town
   // centres, so the shop does not pay the difference. `surcharge` is GHN's fuel surcharge in percent.
   ghn: { cityFirst: 29000, cityStep: 2500, southFirst: 34000, southStep: 2500, farFirst: 39000, farStep: 5000, surcharge: 10 },
 };
 const LIMITS = { firstKm: [0, 50], firstFee: [0, 500000], perKm: [0, 100000], maxKm: [1, 300] };
 const GHN_LIMITS = Object.fromEntries(Object.keys(DEFAULT_RATES.ghn).map((key) => [key, key === "surcharge" ? [0, 100] : [0, 500000]]));
+const SLOW_LIMITS = Object.fromEntries(Object.keys(DEFAULT_RATES.slow).map((key) => [key, ["from", "until"].includes(key) ? [0, 24] : [0, 500000]]));
+const VN_OFFSET_MS = 7 * 3600000;
 // How much weight GHN's first price covers. After that every started 500 g counts.
 const FIRST_GRAMS = { city: 3000, south: 500, far: 500 };
 const STEP_GRAMS = 500;
@@ -28,6 +33,16 @@ const fail = (statusCode, message) => Object.assign(new Error(message), { status
 const round = (fee) => Math.round(fee / 1000) * 1000;
 
 const grabFee = (km, { firstKm, firstFee, perKm }) => round(firstFee + Math.max(km - firstKm, 0) * perKm);
+const slowFee = (km, { slow }) => {
+  const step = [5, 10, 15, 20].find((most) => km <= most);
+  return round(step ? slow[`to${step}`] : slow.to20 + (km - 20) * slow.perKm);
+};
+// Whether the shop takes 4-hour orders now, by the clock in Vietnam.
+const isSlowOpen = ({ slow }, now = new Date()) => {
+  const local = new Date(now.getTime() + VN_OFFSET_MS);
+  const hour = local.getUTCHours() + local.getUTCMinutes() / 60;
+  return hour >= slow.from && hour < slow.until;
+};
 const ghnFee = (zone, grams, { ghn }) => {
   const steps = Math.ceil(Math.max(grams - FIRST_GRAMS[zone], 0) / STEP_GRAMS);
   return round((ghn[`${zone}First`] + steps * ghn[`${zone}Step`]) * (1 + ghn.surcharge / 100));
@@ -42,7 +57,7 @@ const gramsOf = (vol) => {
 
 const loadRates = async () => {
   const saved = (await ShopSetting.findOne({ key: "main" }).lean())?.delivery;
-  return { ...DEFAULT_RATES, ...saved, ghn: { ...DEFAULT_RATES.ghn, ...saved?.ghn } };
+  return { ...DEFAULT_RATES, ...saved, slow: { ...DEFAULT_RATES.slow, ...saved?.slow }, ghn: { ...DEFAULT_RATES.ghn, ...saved?.ghn } };
 };
 
 // Who brings goods of this weight to a ward of the city, and for how much. GHN takes the wards beyond the
@@ -68,8 +83,9 @@ const cleanNumbers = (body, limits) =>
   }));
 
 const saveRates = async (body) => {
-  const rates = { ...cleanNumbers(body, LIMITS), ghn: cleanNumbers(body?.ghn, GHN_LIMITS) };
+  const rates = { ...cleanNumbers(body, LIMITS), slow: cleanNumbers(body?.slow, SLOW_LIMITS), ghn: cleanNumbers(body?.ghn, GHN_LIMITS) };
   if (rates.maxKm < rates.firstKm) throw fail(400, "Quãng đường xa nhất phải lớn hơn chặng đầu.");
+  if (rates.slow.until <= rates.slow.from) throw fail(400, "Giờ ngừng nhận đơn 4 tiếng phải sau giờ bắt đầu.");
   await ShopSetting.findOneAndUpdate({ key: "main" }, { $set: { delivery: rates } }, { upsert: true, setDefaultsOnInsert: true });
   return withFees(rates);
 };
@@ -95,7 +111,8 @@ const weigh = async (items) => {
   return wanted.reduce((sum, { _id, quantity }) => sum + gramsOf(volumes.get(_id)) * quantity, 0);
 };
 
-// { by, fee, grams } for an address and a cart. `fee` is null when the shop has to tell it.
+// { by, fee, grams } for an address and a cart. `fee` is null when the shop has to tell it. `slow` is the 4-hour
+// delivery { by, fee, grams, open, from, until }, only where Grab goes and where it costs less than the fast one.
 const estimateDelivery = async (address, items = []) => {
   const { name, zone } = provinceOf(address);
   const rates = await loadRates();
@@ -106,7 +123,11 @@ const estimateDelivery = async (address, items = []) => {
   const ward = WARDS.find((one) => one.name === clean(address?.ward));
   if (!ward) throw fail(400, "Vui lòng chọn phường / xã trong danh sách.");
   const grams = ward.km > rates.maxKm ? await weigh(items) : null;
-  return { ...cityDelivery(ward, grams, rates), grams };
+  const fast = { ...cityDelivery(ward, grams, rates), grams };
+  const fee = slowFee(ward.km, rates);
+  if (fast.by !== "GRAB" || fee >= fast.fee) return fast;
+  const { from, until } = rates.slow;
+  return { ...fast, slow: { by: "GRAB_4H", fee, grams, open: isSlowOpen(rates), from, until } };
 };
 
 // The fee shown to the buyer comes back with the order, so it is signed for what it depends on: the ward
@@ -133,4 +154,11 @@ const readQuote = (quote, address, items = []) => {
   return { by, fee, grams };
 };
 
-module.exports = { WARDS, PROVINCES, DEFAULT_RATES, grabFee, ghnFee, gramsOf, deliveryConfig, saveRates, estimateDelivery, signQuote, readQuote };
+// A 4-hour quote made just before closing time must not get through after it.
+const checkSlowOpen = async (by, now) => {
+  if (by !== "GRAB_4H") return;
+  const rates = await loadRates();
+  if (!isSlowOpen(rates, now)) throw fail(409, `Giao trong 4 tiếng chỉ nhận đơn từ ${rates.slow.from}h đến ${rates.slow.until}h. Vui lòng quay lại giỏ hàng để chọn giao nhanh.`);
+};
+
+module.exports = { WARDS, PROVINCES, DEFAULT_RATES, grabFee, slowFee, isSlowOpen, checkSlowOpen, ghnFee, gramsOf, deliveryConfig, saveRates, estimateDelivery, signQuote, readQuote };

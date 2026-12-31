@@ -14,6 +14,7 @@ router.post("/claim", authenticateSession, gameController.claim);
 router.get("/board", optionalSession, gameController.board);
 router.post("/board", authenticateSession, gameController.saveScore);
 router.get("/vouchers", authenticateSession, gameController.myVouchers);
+router.post("/vouchers/code", optionalSession, gameController.byCode);
 router.post("/vouchers/cart", authenticateSession, gameController.forCart);
 
 module.exports = router;

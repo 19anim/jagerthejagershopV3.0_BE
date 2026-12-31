@@ -59,7 +59,7 @@ const OrderSchema = new mongoose.Schema(
     // Who the fee was computed for, and the estimated weight when it counts.
     shippingMethod: {
       type: String,
-      enum: ["GRAB", "GHN", null],
+      enum: ["GRAB", "GRAB_4H", "GHN", null],
       default: null,
     },
     shippingGrams: {

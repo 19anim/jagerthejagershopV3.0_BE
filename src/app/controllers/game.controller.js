@@ -3,7 +3,7 @@ const gameScoreModel = require("../../model/gameScore.model");
 const orderModel = require("../../model/order.model");
 const statusModel = require("../../model/status.model");
 const gameService = require("../../services/game.service");
-const { DAY_MS, fail, weekKey, weekStart, orderKey, newCode, discountFor, usable } = require("../../services/voucher.service");
+const { DAY_MS, fail, weekKey, weekStart, orderKey, newCode, discountFor, findByCode, usable } = require("../../services/voucher.service");
 const { normalizeInventoryItems, loadLines } = require("./orders.controller");
 
 const DUPLICATE_KEY = 11000;
@@ -130,6 +130,15 @@ const gameController = {
     return vouchers.map(toVoucher);
   }),
   // The buyer's unused vouchers with what each takes off this cart, best first.
+  // A code the buyer typed: the voucher as in `forCart`, or why it cannot be used.
+  byCode: answer(async ({ user, body }) => {
+    const { code, items, shippingFee } = body || {};
+    const voucher = await findByCode(user, code);
+    if (!Array.isArray(items) || items.length === 0) throw fail(400, "Giỏ hàng đang trống.");
+    const lines = await loadLines(normalizeInventoryItems(items));
+    const { amount, reason } = discountFor(voucher, { lines, shippingFee: Number(shippingFee) || 0 });
+    return { ...toVoucher(voucher), discount: amount, reason };
+  }),
   forCart: answer(async ({ user, body }) => {
     const { items, shippingFee } = body || {};
     if (!Array.isArray(items) || items.length === 0) return [];
