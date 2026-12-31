@@ -5,9 +5,10 @@ const statusModel = require("../../model/status.model");
 const productModel = require("../../model/product.model");
 const { estimateDelivery, readQuote, checkSlowOpen } = require("../../services/delivery.service");
 const voucherService = require("../../services/voucher.service");
+const { newTrackingKey, setOrderStatus, setCarrierCode, trackOrder } = require("../../services/orderStatus.service");
+const { PAY_LATER, orderMessage, orderButtons } = require("../../telegram/order-message");
 const DEFAULT_ORDER_STATUS = "CREATED";
 const ADMIN_ROLE = "ADMIN";
-const ORDER_STATUSES = ["CREATED", "CONFIRMED", "SHIPPING", "COMPLETED"];
 
 const isAdmin = (user) => user?.roles?.some((role) => role.role === ADMIN_ROLE);
 
@@ -61,35 +62,6 @@ const reserveInventory = async (items) => {
   }
 
   return reservedItems;
-};
-
-// The website takes no payment: the shop calls the buyer and arranges it.
-const PAY_LATER = "TO_ARRANGE";
-const SLOW_HOURS = 4;
-
-const vnTime = (date) => date.toLocaleTimeString("en-GB", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" });
-
-const buildOrderMessage = ({ userName, lines, total, paymentMethod, shippingFee, shippingPending, shippingMethod, shippingGrams, receipentName, phoneNumber, address, ward, city, discountType, discountValue, voucherCode, voucherDiscount, source }) => {
-  const extraLines = [];
-  if (source === "WEB") {
-    extraLines.push(`Call the buyer: ${receipentName} ${phoneNumber}`);
-    extraLines.push(`Address: ${[address, ward, city].filter(Boolean).join(" - ")}`);
-  }
-  if (shippingMethod === "GRAB") extraLines.push("Send with Grab now");
-  if (shippingMethod === "GRAB_4H") extraLines.push(`Send with Grab 4H: deliver before ${vnTime(new Date(Date.now() + SLOW_HOURS * 3600000))}`);
-  if (shippingMethod === "GHN") extraLines.push(`Send with GHN: about ${(shippingGrams / 1000).toFixed(1)} kg to ${ward} - ${city}`);
-  if (shippingPending) extraLines.push(`Shipping fee: NOT INCLUDED. Tell the buyer (${phoneNumber}, ${ward})`);
-  if (shippingFee) extraLines.push(`Shipping fee: ${shippingFee} VNĐ`);
-  if (discountType) extraLines.push(`Discount: ${discountValue}${discountType === "PERCENT" ? "%" : " VNĐ"}`);
-  if (voucherCode) extraLines.push(`Voucher ${voucherCode}: -${voucherDiscount} VNĐ`);
-  if (source === "TELEGRAM") extraLines.push("Source: Telegram");
-  return [
-    `${userName} has order`,
-    ...lines.map((line) => `${line.quantity} ${line.name}`),
-    `Total: ${total} VNĐ`,
-    paymentMethod === PAY_LATER ? "Payment: NOT PAID. Arrange it with the buyer" : `Payment method: ${paymentMethod}`,
-    ...extraLines,
-  ].join("\n");
 };
 
 // Names and prices always come from the database, never from the request.
@@ -163,27 +135,6 @@ const createOrder = async ({
     }
     const total = source === "WEB" ? amount.toLocaleString("vi-VN") : String(amount);
 
-    const orderMessage = buildOrderMessage({
-      userName,
-      lines,
-      total,
-      paymentMethod,
-      shippingFee,
-      shippingPending,
-      shippingMethod,
-      shippingGrams,
-      receipentName,
-      phoneNumber,
-      address,
-      ward,
-      city,
-      discountType,
-      discountValue,
-      voucherCode,
-      voucherDiscount,
-      source,
-    });
-
     const newOrder = new orderModel({
       receipentName,
       phoneNumber,
@@ -206,6 +157,7 @@ const createOrder = async ({
       voucherDiscount,
       source,
       status: defaultStatusDocument._id,
+      trackingKey: newTrackingKey(),
     });
 
     reservedItems = await reserveInventory(listItem);
@@ -217,7 +169,9 @@ const createOrder = async ({
     }
     if (process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID_1) {
       const bot = new TelegramBot(process.env.TELEGRAM_BOT_TOKEN);
-      bot.sendMessage(process.env.TELEGRAM_CHAT_ID_1, orderMessage).catch((error) => {
+      const options = { reply_markup: orderButtons(savedOrder, DEFAULT_ORDER_STATUS), disable_web_page_preview: true };
+      // The phone number as it was typed: the saved one is a number without its first 0.
+      bot.sendMessage(process.env.TELEGRAM_CHAT_ID_1, orderMessage({ ...savedOrder.toObject(), phoneNumber }, lines), options).catch((error) => {
         console.error("Telegram order notification failed:", error.message);
       });
     }
@@ -280,26 +234,21 @@ const orderController = {
   updateOrderStatusByAdmin: async (req, res) => {
     try {
       const { orderId } = req.params;
-      const { statusName } = req.body;
-      if (!ORDER_STATUSES.includes(statusName)) {
-        return res.status(400).json({ errorMessage: "Trạng thái đơn hàng không hợp lệ." });
-      }
-      const statusDocument = await statusModel.findOneAndUpdate(
-        { statusName },
-        { $setOnInsert: { statusName } },
-        { new: true, upsert: true }
-      );
-      const order = await orderModel
-        .findByIdAndUpdate(
-          orderId,
-          { $set: { status: [statusDocument._id] } },
-          { new: true }
-        )
-        .populate("status");
-      if (!order) return res.status(404).json({ errorMessage: "Không tìm thấy đơn hàng." });
-      return res.status(200).json(order);
+      const { statusName, carrierCode } = req.body;
+      if (carrierCode) await setCarrierCode(orderId, carrierCode);
+      return res.status(200).json(await setOrderStatus(orderId, statusName));
     } catch (error) {
-      return res.status(500).json({ errorMessage: error.message });
+      return res.status(error.statusCode || 500).json({ errorMessage: error.message });
+    }
+  },
+  // The buyer's private link: no sign-in, only what the link may show.
+  trackOrder: async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    try {
+      return res.status(200).json(await trackOrder(req.params.key));
+    } catch (error) {
+      if (!error.statusCode) console.error("Tracking an order failed:", error.message);
+      return res.status(error.statusCode || 500).json({ errorMessage: error.statusCode ? error.message : "Không tải được đơn hàng." });
     }
   },
   placeOrderAndSendMessage: async (req, res) => {
@@ -348,6 +297,5 @@ const orderController = {
 
 module.exports = orderController;
 module.exports.createOrder = createOrder;
-module.exports.buildOrderMessage = buildOrderMessage;
 module.exports.normalizeInventoryItems = normalizeInventoryItems;
 module.exports.loadLines = loadLines;

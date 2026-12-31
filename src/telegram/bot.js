@@ -1,8 +1,10 @@
+const crypto = require("crypto");
 const TelegramBot = require("node-telegram-bot-api");
 const userModel = require("../model/user.model");
 const productModel = require("../model/product.model");
 const categoryModel = require("../model/category.model");
 const { createOrder } = require("../app/controllers/orders.controller");
+const { handleOrderPress, handleCarrierReply } = require("./order-press");
 
 const ADMIN_ROLE = "ADMIN";
 const PAGE_SIZE = 6;
@@ -272,6 +274,7 @@ const handleMessage = async (msg) => {
   const chatId = msg.chat.id;
   const text = msg.text?.trim();
   if (!text) return;
+  if (await handleCarrierReply(bot, msg)) return;
 
   if (text === "/help" || text === "/start") {
     await bot.sendMessage(chatId, HELP_TEXT);
@@ -363,6 +366,7 @@ const handleMessage = async (msg) => {
 };
 
 const handleCallbackQuery = async (query) => {
+  if (await handleOrderPress(bot, query)) return;
   const chatId = query.message.chat.id;
   const session = getSession(chatId);
   const data = query.data;
@@ -533,6 +537,12 @@ const handleCallbackQuery = async (query) => {
   }
 };
 
+// Telegram sends this back with every update, so nobody else can post updates in its name. It is only asked for once
+// Telegram has taken it: otherwise a failed call at the start would silence the bot.
+let isSecretSet = false;
+const webhookSecret = () => crypto.createHash("sha256").update(`${process.env.TELEGRAM_BOT_TOKEN}:webhook`).digest("hex");
+const isFromTelegram = (secret) => !isSecretSet || secret === webhookSecret();
+
 const init = () => {
   if (bot || !process.env.TELEGRAM_BOT_TOKEN) return;
   bot = new TelegramBot(process.env.TELEGRAM_BOT_TOKEN);
@@ -548,9 +558,10 @@ const init = () => {
   });
 
   if (process.env.TELEGRAM_WEBHOOK_URL) {
-    bot.setWebHook(process.env.TELEGRAM_WEBHOOK_URL).catch((error) => {
-      console.error("Failed to set Telegram webhook:", error.message);
-    });
+    bot
+      .setWebHook(process.env.TELEGRAM_WEBHOOK_URL, { secret_token: webhookSecret() })
+      .then(() => { isSecretSet = true; })
+      .catch((error) => console.error("Failed to set Telegram webhook:", error.message));
   }
 };
 
@@ -559,4 +570,4 @@ const handleUpdate = async (update) => {
   bot.processUpdate(update);
 };
 
-module.exports = { init, handleUpdate };
+module.exports = { init, handleUpdate, isFromTelegram };

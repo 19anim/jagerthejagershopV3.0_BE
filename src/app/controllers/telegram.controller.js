@@ -1,6 +1,6 @@
 const suid = require("rand-token").suid;
 const userModel = require("../../model/user.model");
-const { handleUpdate } = require("../../telegram/bot");
+const { handleUpdate, isFromTelegram } = require("../../telegram/bot");
 
 const LINK_CODE_TTL_MS = 10 * 60 * 1000;
 
@@ -22,6 +22,7 @@ const telegramController = {
   },
 
   webhook: async (req, res) => {
+    if (!isFromTelegram(req.get("X-Telegram-Bot-Api-Secret-Token"))) return res.sendStatus(401);
     try {
       await handleUpdate(req.body);
     } catch (error) {
