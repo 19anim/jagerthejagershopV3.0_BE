@@ -16,7 +16,7 @@ const res = () => ({
   json(body) { this.body = body; return this; },
 });
 const productId = "64b000000000000000000001";
-const userInfor = { receipentName: "An", phoneNumber: "0900000001", address: "12 Lê Lợi", ward: "Bến Nghé", district: "Quận 1" };
+const userInfor = { receipentName: "An", phoneNumber: "0900000001", address: "12 Lê Lợi", ward: "Phường Bến Thành" };
 
 const place = async (order) => {
   const saved = [];
@@ -36,6 +36,21 @@ test("the total comes from database prices, not from the request", async () => {
   assert.equal(r.statusCode, 200);
   assert.equal(saved[0].total, "892.000");
   assert.equal(saved[0].shippingFee, 32000);
+});
+
+test("a far ward is ordered without the fee, and says so", async () => {
+  const { r, saved } = await place({ total: "860.000", deliveryQuote: signQuote(null, userInfor) });
+  assert.equal(r.statusCode, 200);
+  assert.equal(saved[0].shippingFee, 0);
+  assert.equal(saved[0].shippingPending, true);
+});
+
+test("an order without a name, a phone number or an address is refused", async () => {
+  for (const wrong of [{ receipentName: "" }, { phoneNumber: "abc" }, { phoneNumber: "" }, { address: "" }]) {
+    const { r, saved } = await place({ total: "892.000", userInfor: { ...userInfor, ...wrong } });
+    assert.equal(r.statusCode, 400);
+    assert.equal(saved.length, 0);
+  }
 });
 
 test("an order with another total is refused", async () => {

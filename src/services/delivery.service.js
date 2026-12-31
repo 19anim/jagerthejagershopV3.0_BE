@@ -1,89 +1,65 @@
 const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
+const { ShopSetting } = require("../model/shopSetting.model");
+// Every ward of the city since 1 July 2025, with its old names and the road distance from the shop in km,
+// measured once on OpenStreetMap data (© OpenStreetMap contributors, ODbL). Measure again if the shop moves.
+const WARDS = require("../data/hcmWards.json");
 
-const STORE_ADDRESS =
-  "304/50/16 Đường Nguyễn Thượng Hiền, Phường 05, Quận Phú Nhuận, Hồ Chí Minh, Việt Nam";
 const QUOTE_LIFE = "2h";
+// GrabExpress "Nhanh" in Ho Chi Minh City, grab.com/vn, updated 8 July 2026. The shop can change it.
+const DEFAULT_RATES = { firstKm: 2, firstFee: 13711, perKm: 4742, maxKm: 20 };
+const LIMITS = { firstKm: [0, 50], firstFee: [0, 500000], perKm: [0, 100000], maxKm: [1, 300] };
 
 const fail = (statusCode, message) => Object.assign(new Error(message), { statusCode });
 
-const estimateDelivery = async ({ receipentName, phoneNumber, address, ward, district, city } = {}) => {
-  if (!receipentName || !phoneNumber || !address || !ward || !district) {
-    throw fail(400, "Vui lòng nhập đầy đủ địa chỉ giao hàng.");
-  }
+// Rounded to 1.000đ. null: too far for the table, the shop tells the buyer the fee.
+const feeFor = (km, { firstKm, firstFee, perKm, maxKm }) =>
+  km > maxKm ? null : Math.round((firstFee + Math.max(km - firstKm, 0) * perKm) / 1000) * 1000;
 
-  if (!process.env.AHAMOVE_API_URL || !process.env.AHAMOVE_ACCESS_TOKEN) {
-    throw fail(503, "Dịch vụ giao hàng chưa được cấu hình.");
-  }
-
-  const destination = `${address}, ${ward}, ${district}, ${city || "Hồ Chí Minh"}, Việt Nam`;
-  const payload = {
-    method_id: "GPQB",
-    method_type: "cash",
-    remarks: "",
-    payment_method: "CASH_BY_RECIPIENT",
-    order_time: 0,
-    path: [
-      {
-        lat: 10.805882,
-        lng: 106.684421,
-        address: STORE_ADDRESS,
-        short_address: STORE_ADDRESS,
-        types: ["Feature"],
-        name: "JagerTheJager",
-        mobile: "0927183879",
-        adr_source: "pelias",
-      },
-      {
-        address: destination,
-        short_address: destination,
-        types: ["Feature"],
-        name: receipentName,
-        mobile: phoneNumber,
-        cod: 0,
-        adr_source: "pelias",
-        item_description: "Khác",
-        item_descriptions: [{ code: "other", keyword: "Khác", group: "other" }],
-        item_value: 0,
-      },
-    ],
-    images: [],
-    package_detail: [],
-    services: [{ _id: "SGN-BIKE", requests: [{ _id: "SGN-BIKE-INSURANCE" }] }],
-    token: process.env.AHAMOVE_ACCESS_TOKEN,
-  };
-
-  let response, data;
-  try {
-    response = await fetch(process.env.AHAMOVE_API_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    data = await response.json();
-  } catch (error) {
-    throw fail(502, "Không thể kết nối dịch vụ giao hàng.");
-  }
-  if (!response.ok || !data?.[0]?.total_pay) throw fail(502, "Không thể tính phí giao hàng.");
-  return Math.round(data[0].total_pay);
+const loadRates = async () => {
+  const doc = await ShopSetting.findOne({ key: "main" }).lean();
+  return { ...DEFAULT_RATES, ...doc?.delivery };
 };
 
-// The fee shown to the buyer comes back with the order, so it is signed, for that address only.
-const secret = () => `${process.env.ACCESS_TOKEN_SECRET}:delivery`;
-const addressKey = ({ address, ward, district, city } = {}) =>
-  crypto.createHash("sha256").update(JSON.stringify([address, ward, district, city].map((part) => String(part || "").trim()))).digest("hex");
+const withFees = (rates) => ({ rates, wards: WARDS.map((ward) => ({ ...ward, fee: feeFor(ward.km, rates) })) });
+const deliveryConfig = async () => withFees(await loadRates());
 
-const signQuote = (fee, userInfor) => jwt.sign({ fee, to: addressKey(userInfor) }, secret(), { algorithm: "HS256", expiresIn: QUOTE_LIFE });
+const saveRates = async (body) => {
+  const rates = {};
+  for (const [key, [min, max]] of Object.entries(LIMITS)) {
+    const value = body?.[key];
+    if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > max) throw fail(400, "Bảng giá giao hàng không hợp lệ.");
+    rates[key] = value;
+  }
+  if (rates.maxKm < rates.firstKm) throw fail(400, "Quãng đường xa nhất phải lớn hơn chặng đầu.");
+  await ShopSetting.findOneAndUpdate({ key: "main" }, { $set: { delivery: rates } }, { upsert: true, setDefaultsOnInsert: true });
+  return withFees(rates);
+};
+
+const wardName = (ward) => String(ward || "").normalize("NFC").trim();
+
+// The fee for a ward, or null when the shop has to tell it.
+const estimateDelivery = async ({ ward } = {}) => {
+  const found = WARDS.find(({ name }) => name === wardName(ward));
+  if (!found) throw fail(400, "Vui lòng chọn phường / xã trong danh sách.");
+  return feeFor(found.km, await loadRates());
+};
+
+// The fee shown to the buyer comes back with the order, so it is signed, for that ward only.
+const secret = () => `${process.env.ACCESS_TOKEN_SECRET}:delivery`;
+const wardKey = ({ ward } = {}) => crypto.createHash("sha256").update(wardName(ward)).digest("hex");
+
+const signQuote = (fee, userInfor) => jwt.sign({ fee, to: wardKey(userInfor) }, secret(), { algorithm: "HS256", expiresIn: QUOTE_LIFE });
 
 const readQuote = (quote, userInfor) => {
   let decoded;
   try {
     decoded = jwt.verify(quote, secret(), { algorithms: ["HS256"] });
   } catch (error) {
-    throw fail(409, "Phí giao hàng đã hết hạn, vui lòng tính lại.");
+    throw fail(409, "Phí giao hàng đã hết hạn, vui lòng mở lại giỏ hàng để cập nhật.");
   }
-  if (decoded.to !== addressKey(userInfor)) throw fail(409, "Địa chỉ đã thay đổi, vui lòng tính lại phí giao hàng.");
+  if (decoded.to !== wardKey(userInfor)) throw fail(409, "Phường / xã đã thay đổi, vui lòng mở lại giỏ hàng để cập nhật phí.");
   return decoded.fee;
 };
 
-module.exports = { estimateDelivery, signQuote, readQuote };
+module.exports = { WARDS, DEFAULT_RATES, feeFor, deliveryConfig, saveRates, estimateDelivery, signQuote, readQuote };

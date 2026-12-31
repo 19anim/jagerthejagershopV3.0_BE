@@ -51,6 +51,11 @@ const OrderSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    // Too far for the fee table: the shop still has to tell the buyer the fee, and `total` is without it.
+    shippingPending: {
+      type: Boolean,
+      default: false,
+    },
     discountType: {
       type: String,
       enum: ["FLAT", "PERCENT"],
