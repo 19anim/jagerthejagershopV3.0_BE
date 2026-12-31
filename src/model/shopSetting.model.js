@@ -29,7 +29,16 @@ const gameSchema = new mongoose.Schema(
   { _id: false }
 );
 
-const deliverySchema = new mongoose.Schema({ firstKm: Number, firstFee: Number, perKm: Number, maxKm: Number }, { _id: false });
+const deliverySchema = new mongoose.Schema(
+  {
+    firstKm: Number,
+    firstFee: Number,
+    perKm: Number,
+    maxKm: Number,
+    ghn: { cityFirst: Number, cityStep: Number, southFirst: Number, southStep: Number, farFirst: Number, farStep: Number, surcharge: Number },
+  },
+  { _id: false }
+);
 
 const shopSettingSchema = new mongoose.Schema(
   {
