@@ -7,6 +7,7 @@ const voucherModel = require("../model/voucher.model");
 const { signQuote, readQuote } = require("./delivery.service");
 const { replay, MAX_TICKS } = require("../game/engine");
 const night = require("../game/night");
+const lion = require("../game/lion");
 
 test("the rules give the same runs as the web copy", () => {
   // The same expected runs are in src/utils/game/engine.test.js of the web repository.
@@ -19,6 +20,25 @@ test("the rules give the same runs as the web copy", () => {
 test("the night shift gives the same shifts as the web copy", () => {
   // The same file is src/utils/night/expected-shifts.json in the web repository.
   for (const { seed, presses, ...result } of require("../game/expected-shifts.json")) assert.deepEqual(night.replay(seed, presses), result);
+});
+
+test("the lion gives the same climbs as the web copy", () => {
+  // The same file is src/utils/lion/expected-climbs.json in the web repository.
+  for (const { seed, presses, ...result } of require("../game/expected-climbs.json")) {
+    assert.equal(lion.isPressList(presses), true);
+    assert.deepEqual(lion.replay(seed, presses), result);
+  }
+});
+
+test("everybody climbs the same posts on one day, and other posts on the next", () => {
+  const morning = Date.parse("2027-02-06T01:00:00Z"); // 08:00 in Vietnam
+  const { run, seed } = startRun(morning, "lion");
+  assert.equal(startRun(morning + 15 * 3600000, "lion").seed, seed); // 23:00
+  assert.notEqual(startRun(morning + 16 * 3600000, "lion").seed, seed); // midnight
+  assert.throws(() => finishRun({ run, presses: [] }, morning + 500), { statusCode: 400 });
+  const { result, score } = finishRun({ run, presses: [] }, morning + (lion.MAX_TICKS / 60) * 1000);
+  assert.equal(score, 0);
+  assert.equal(readResult(result).game, "lion");
 });
 
 test("each run is scored by the rules of its own game", () => {
@@ -72,6 +92,10 @@ test("bad settings are refused", () => {
   assert.ok(withTiers([{ score: 1, type: "BILL", percent: 100 }]).error);
   assert.ok(withTiers([{ score: 1, type: "FREE" }]).error);
   assert.ok(withTiers([{ ...ship, categories: [{ $gt: "" }] }]).error);
+});
+
+test("the lion dance is the game of a shop that has not chosen one", () => {
+  assert.equal(DEFAULT_CONFIG.theme, "lion");
 });
 
 test("the shop can choose the night shift and turn the extra voucher for orders off", () => {
