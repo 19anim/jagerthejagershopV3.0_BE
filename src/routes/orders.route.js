@@ -5,6 +5,7 @@ const requireAdmin = require("../middlewares/requireAdmin.middleware");
 const authenticateSession = require("../middlewares/authenticateSession.middleware");
 const optionalSession = require("../middlewares/optionalSession.middleware");
 
+router.get("/track/:key", orderController.trackOrder);
 router.post("/placeOrder", optionalSession, orderController.placeOrderAndSendMessage);
 router.get("/getOrderByUser/:userName", authenticateSession, orderController.getOrderByUserName);
 router.get("/getOrderByOrderId/:orderId", authenticateSession, orderController.getOrderByOrderId);

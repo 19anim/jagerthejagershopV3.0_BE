@@ -1,6 +1,7 @@
 const crypto = require("crypto");
 const voucherModel = require("../model/voucher.model");
 const orderModel = require("../model/order.model");
+const statusModel = require("../model/status.model");
 
 const DAY_MS = 86400000;
 const VN_OFFSET_MS = 7 * 3600000;
@@ -72,7 +73,9 @@ const redeem = async ({ voucherId, user, phoneNumber, lines, shippingFee }) => {
   if (!Number.isFinite(phone)) throw fail(400, "Số điện thoại không hợp lệ.");
   // This keeps one person with many accounts from using many free vouchers. One earned by buying is free
   // to use at once.
+  const cancelled = await statusModel.findOne({ statusName: "CANCELLED" }).lean(); // its code was given back
   const recent = !isForOrder(voucher) && await orderModel.exists({
+    ...(cancelled && { status: { $ne: cancelled._id } }),
     phoneNumber: phone,
     voucherCode: { $ne: null },
     createdAt: { $gt: new Date(Date.now() - PHONE_DAYS * DAY_MS) },

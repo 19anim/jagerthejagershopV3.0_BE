@@ -83,6 +83,12 @@ const OrderSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    // The key of the buyer's private link. Orders from before the link have none.
+    trackingKey: { type: String, unique: true, sparse: true },
+    // The parcel number at GHN.
+    carrierCode: { type: String, default: null },
+    // When the order reached each status after CREATED.
+    history: [{ _id: false, status: String, at: Date }],
     source: {
       type: String,
       enum: ["WEB", "TELEGRAM"],

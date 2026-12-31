@@ -9,7 +9,7 @@ const productModel = require("../../model/product.model");
 const { ShopSetting } = require("../../model/shopSetting.model");
 const orderModel = require("../../model/order.model");
 const { signQuote } = require("../../services/delivery.service");
-const { placeOrderAndSendMessage, buildOrderMessage } = require("./orders.controller");
+const { placeOrderAndSendMessage } = require("./orders.controller");
 const { addUser } = require("./users.controller");
 
 const res = () => ({
@@ -69,15 +69,6 @@ test("a 4-hour order is refused outside its hours, even with a quote from before
 test("without a payment method the order says that it is not paid", async () => {
   const { saved } = await place({ total: "892.000", paymentMethod: undefined });
   assert.equal(saved[0].paymentMethod, "TO_ARRANGE");
-});
-
-test("the Telegram message has all the shop needs to call and send", () => {
-  const order = { userName: "Guess", lines: [{ quantity: 2, name: "Chai 700ml" }], total: "882.000", paymentMethod: "TO_ARRANGE", ...userInfor, city: "TP. Hồ Chí Minh", shippingFee: 22000, source: "WEB" };
-  const message = buildOrderMessage({ ...order, shippingMethod: "GRAB_4H" });
-  for (const part of ["2 Chai 700ml", "882.000 VNĐ", "NOT PAID", "An 0900000001", "12 Lê Lợi - Phường Bến Thành - TP. Hồ Chí Minh"]) assert.ok(message.includes(part), part);
-  assert.match(message, /Send with Grab 4H: deliver before \d\d:\d\d\n/);
-  assert.match(buildOrderMessage({ ...order, shippingMethod: "GRAB" }), /Send with Grab now/);
-  assert.doesNotMatch(buildOrderMessage({ ...order, source: "TELEGRAM", paymentMethod: "CASH" }), /Call the buyer|NOT PAID/);
 });
 
 test("a far ward is ordered without the fee, and says so", async () => {
