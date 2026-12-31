@@ -557,9 +557,12 @@ const init = () => {
     console.error("Failed to set Telegram bot commands:", error.message);
   });
 
-  if (process.env.TELEGRAM_WEBHOOK_URL) {
+  // Render tells each service its own address, so there the bot works without the extra setting.
+  const { TELEGRAM_WEBHOOK_URL, RENDER_EXTERNAL_URL } = process.env;
+  const webhookUrl = TELEGRAM_WEBHOOK_URL || (RENDER_EXTERNAL_URL && `${RENDER_EXTERNAL_URL}/api/telegram/webhook`);
+  if (webhookUrl) {
     bot
-      .setWebHook(process.env.TELEGRAM_WEBHOOK_URL, { secret_token: webhookSecret() })
+      .setWebHook(webhookUrl, { secret_token: webhookSecret() })
       .then(() => { isSecretSet = true; })
       .catch((error) => console.error("Failed to set Telegram webhook:", error.message));
   }
