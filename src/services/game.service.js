@@ -5,9 +5,10 @@ const { ShopSetting, GAME_THEMES } = require("../model/shopSetting.model");
 const { fail } = require("./voucher.service");
 const runner = require("../game/engine");
 const night = require("../game/night");
+const lion = require("../game/lion");
 
 // The rules of each mini game. Pages from before the second game do not say which one they play.
-const RULES = { runner, night };
+const RULES = { runner, night, lion };
 
 const MAX_TIERS = 6;
 const RUN_LIFE = "1h";
@@ -16,7 +17,7 @@ const RESULT_LIFE = "24h";
 // Handing out vouchers is off until the shop turns it on.
 const DEFAULT_CONFIG = {
   enabled: true,
-  theme: "tet",
+  theme: "lion",
   rewardsEnabled: false,
   weeklyLimit: 30,
   voucherDays: 7,
@@ -95,7 +96,8 @@ const read = (use, token) => {
 
 const startRun = (now = Date.now(), wanted = "runner") => {
   const game = Object.hasOwn(RULES, wanted) ? wanted : "runner";
-  const seed = crypto.randomInt(0, 2 ** 31);
+  // The lion climbs the same posts for everybody on one day.
+  const seed = game === "lion" ? lion.seedOfDay(now) : crypto.randomInt(0, 2 ** 31);
   return { seed, run: sign("run", { id: crypto.randomBytes(12).toString("hex"), seed, game, at: now }, RUN_LIFE) };
 };
 

@@ -7,7 +7,7 @@ const SEASONS = ["tet", "christmas", "midautumn", "halloween"];
 const SHOP3D_THEMES = ["auto", "none", ...SEASONS];
 // The mini game: the running game in one season ("season" follows the shop's own theme), or "night",
 // the night shift.
-const GAME_THEMES = ["season", ...SEASONS, "night"];
+const GAME_THEMES = ["season", ...SEASONS, "night", "lion"];
 const MAX_SEASON_PRODUCTS = 6;
 
 const productList = { type: [{ type: mongoose.Schema.Types.ObjectId, ref: "Products" }], default: undefined };

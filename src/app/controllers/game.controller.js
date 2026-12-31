@@ -69,13 +69,13 @@ const claim = async ({ user, body }) => {
 };
 
 const BOARD_SIZE = 10;
-const BOARD_GAME = "night";
+const BOARD_GAMES = ["night", "lion"];
 
 // Enough for a player to know a friend, not enough to find an account.
 const shortName = (name = "") => `${name.slice(0, 2)}***${name.length > 4 ? name.slice(-1) : ""}`;
 
-const readBoard = async (user, now = new Date()) => {
-  const week = { game: BOARD_GAME, week: weekKey(now) };
+const readBoard = async (user, game, now = new Date()) => {
+  const week = { game, week: weekKey(now) };
   const best = await gameScoreModel.find(week).sort({ score: -1, updatedAt: 1 }).limit(BOARD_SIZE).populate("user", "userName").lean();
   const board = {
     rows: best.filter((row) => row.user).map((row) => ({ name: shortName(row.user.userName), score: row.score, isMe: Boolean(user) && String(row.user._id) === String(user._id) })),
@@ -87,7 +87,7 @@ const readBoard = async (user, now = new Date()) => {
 
 const saveScore = async ({ user, body }) => {
   const { id: runId, score, game } = gameService.readResult(body?.result);
-  if (game !== BOARD_GAME) throw fail(400, "Trò chơi này không có bảng xếp hạng.");
+  if (!BOARD_GAMES.includes(game)) throw fail(400, "Trò chơi này không có bảng xếp hạng.");
   const now = new Date();
   if (score > 0) {
     const mine = { user: user._id, game, week: weekKey(now) };
@@ -98,7 +98,7 @@ const saveScore = async ({ user, body }) => {
       if (error.code !== DUPLICATE_KEY) throw error; // somebody else already stands there with this very shift
     }
   }
-  return readBoard(user, now);
+  return readBoard(user, game, now);
 };
 
 const gameController = {
@@ -123,7 +123,8 @@ const gameController = {
   }),
   finish: answer(async ({ body }) => gameService.finishRun(body || {})),
   claim: answer(claim),
-  board: answer(async ({ user }) => readBoard(user)),
+  // Pages from before the lion game do not say which board they want.
+  board: answer(async ({ user, query }) => readBoard(user, BOARD_GAMES.includes(query.game) ? query.game : BOARD_GAMES[0])),
   saveScore: answer(saveScore),
   myVouchers: answer(async ({ user }) => {
     const vouchers = await voucherModel.find({ user: user._id }).sort({ createdAt: -1 }).limit(20).lean();
