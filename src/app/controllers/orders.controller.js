@@ -3,7 +3,7 @@ const userModel = require("../../model/user.model");
 const orderModel = require("../../model/order.model");
 const statusModel = require("../../model/status.model");
 const productModel = require("../../model/product.model");
-const { estimateDelivery, readQuote } = require("../../services/delivery.service");
+const { estimateDelivery, readQuote, checkSlowOpen } = require("../../services/delivery.service");
 const voucherService = require("../../services/voucher.service");
 const DEFAULT_ORDER_STATUS = "CREATED";
 const ADMIN_ROLE = "ADMIN";
@@ -63,19 +63,33 @@ const reserveInventory = async (items) => {
   return reservedItems;
 };
 
-const buildOrderMessage = ({ userName, lines, total, paymentMethod, shippingFee, shippingPending, shippingMethod, shippingGrams, phoneNumber, ward, city, discountType, discountValue, voucherCode, voucherDiscount, source }) => {
-  const cartItemsMessage = lines.map((line) => {
-    return `\n${line.quantity} ${line.name}`;
-  });
+// The website takes no payment: the shop calls the buyer and arranges it.
+const PAY_LATER = "TO_ARRANGE";
+const SLOW_HOURS = 4;
+
+const vnTime = (date) => date.toLocaleTimeString("en-GB", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" });
+
+const buildOrderMessage = ({ userName, lines, total, paymentMethod, shippingFee, shippingPending, shippingMethod, shippingGrams, receipentName, phoneNumber, address, ward, city, discountType, discountValue, voucherCode, voucherDiscount, source }) => {
   const extraLines = [];
+  if (source === "WEB") {
+    extraLines.push(`Call the buyer: ${receipentName} ${phoneNumber}`);
+    extraLines.push(`Address: ${[address, ward, city].filter(Boolean).join(" - ")}`);
+  }
+  if (shippingMethod === "GRAB") extraLines.push("Send with Grab now");
+  if (shippingMethod === "GRAB_4H") extraLines.push(`Send with Grab 4H: deliver before ${vnTime(new Date(Date.now() + SLOW_HOURS * 3600000))}`);
   if (shippingMethod === "GHN") extraLines.push(`Send with GHN: about ${(shippingGrams / 1000).toFixed(1)} kg to ${ward} - ${city}`);
   if (shippingPending) extraLines.push(`Shipping fee: NOT INCLUDED. Tell the buyer (${phoneNumber}, ${ward})`);
   if (shippingFee) extraLines.push(`Shipping fee: ${shippingFee} VNĐ`);
   if (discountType) extraLines.push(`Discount: ${discountValue}${discountType === "PERCENT" ? "%" : " VNĐ"}`);
   if (voucherCode) extraLines.push(`Voucher ${voucherCode}: -${voucherDiscount} VNĐ`);
   if (source === "TELEGRAM") extraLines.push("Source: Telegram");
-  const extra = extraLines.length ? `\n${extraLines.join("\n")}` : "";
-  return `${userName} has order ${cartItemsMessage}\nTotal: ${total} VNĐ\nPayment method: ${paymentMethod}${extra}`.replaceAll(",", "");
+  return [
+    `${userName} has order`,
+    ...lines.map((line) => `${line.quantity} ${line.name}`),
+    `Total: ${total} VNĐ`,
+    paymentMethod === PAY_LATER ? "Payment: NOT PAID. Arrange it with the buyer" : `Payment method: ${paymentMethod}`,
+    ...extraLines,
+  ].join("\n");
 };
 
 // Names and prices always come from the database, never from the request.
@@ -158,7 +172,9 @@ const createOrder = async ({
       shippingPending,
       shippingMethod,
       shippingGrams,
+      receipentName,
       phoneNumber,
+      address,
       ward,
       city,
       discountType,
@@ -290,7 +306,7 @@ const orderController = {
     try {
       // Get data from request body
       const { order } = req.body;
-      const { userInfor, items, total, paymentMethod, deliveryQuote, voucherId } = order;
+      const { userInfor, items, total, paymentMethod = PAY_LATER, deliveryQuote, voucherId } = order;
       const userName = req.user?.userName || "Guess";
       if (!Array.isArray(items) || items.length === 0) {
         return res.status(400).json({ errorMessage: "Giỏ hàng đang trống." });
@@ -301,6 +317,7 @@ const orderController = {
         return res.status(400).json({ errorMessage: "Vui lòng nhập tên, số điện thoại và địa chỉ nhận hàng." });
       }
       const { by, fee, grams } = deliveryQuote ? readQuote(deliveryQuote, userInfor, items) : await estimateDelivery(userInfor, items);
+      await checkSlowOpen(by);
 
       const savedOrder = await createOrder({
         userName,
@@ -331,5 +348,6 @@ const orderController = {
 
 module.exports = orderController;
 module.exports.createOrder = createOrder;
+module.exports.buildOrderMessage = buildOrderMessage;
 module.exports.normalizeInventoryItems = normalizeInventoryItems;
 module.exports.loadLines = loadLines;

@@ -2,7 +2,8 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 process.env.ACCESS_TOKEN_SECRET = "test-secret";
 const { checkConfig, DEFAULT_CONFIG, startRun, finishRun, readResult } = require("./game.service");
-const { discountFor, weekKey, weekStart, orderKey, isForOrder, newCode } = require("./voucher.service");
+const { discountFor, weekKey, weekStart, orderKey, isForOrder, newCode, findByCode } = require("./voucher.service");
+const voucherModel = require("../model/voucher.model");
 const { signQuote, readQuote } = require("./delivery.service");
 const { replay, MAX_TICKS } = require("../game/engine");
 const night = require("../game/night");
@@ -114,4 +115,17 @@ test("a week starts on Monday, Vietnam time", () => {
   assert.equal(isForOrder({ week: orderKey("65ea158ceb551b72aace4758") }), true);
   assert.equal(isForOrder({ week: "2027-01-18" }), false);
   assert.match(newCode(), /^HUOU-[A-Z2-9]{6}$/);
+});
+
+test("a typed code is found for its owner only, and says why it cannot be used", async () => {
+  const [me, other] = [{ _id: "me" }, { _id: "other" }];
+  const later = new Date(Date.now() + 1e6);
+  const all = [{ code: "HUOU-ABC234", expiresAt: later }, { code: "HUOU-USED22", expiresAt: later, usedAt: new Date() }, { code: "HUOU-LATE22", expiresAt: new Date(0) }];
+  voucherModel.findOne = ({ code, user }) => ({ lean: async () => (user === "me" && all.find((one) => one.code === code)) || null });
+  for (const typed of ["HUOU-ABC234", " huou abc234 ", "abc234"]) assert.equal(await findByCode(me, typed), all[0]);
+  for (const typed of ["", undefined, { $ne: "" }, "HUOU-ABC235", "ABC2345"]) await assert.rejects(findByCode(me, typed), { statusCode: 404 });
+  await assert.rejects(findByCode(other, "ABC234"), { statusCode: 404 });
+  await assert.rejects(findByCode(me, "USED22"), { statusCode: 409, message: /đã được dùng/ });
+  await assert.rejects(findByCode(me, "LATE22"), { statusCode: 409, message: /hết hạn/ });
+  await assert.rejects(findByCode(undefined, "ABC234"), { statusCode: 401 });
 });

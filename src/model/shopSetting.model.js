@@ -35,6 +35,7 @@ const deliverySchema = new mongoose.Schema(
     firstFee: Number,
     perKm: Number,
     maxKm: Number,
+    slow: { to5: Number, to10: Number, to15: Number, to20: Number, perKm: Number, from: Number, until: Number },
     ghn: { cityFirst: Number, cityStep: Number, southFirst: Number, southStep: Number, farFirst: Number, farStep: Number, surcharge: Number },
   },
   { _id: false }

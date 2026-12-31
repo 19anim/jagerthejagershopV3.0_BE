@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 process.env.ACCESS_TOKEN_SECRET = "test-secret";
 const productModel = require("../model/product.model");
 const { ShopSetting } = require("../model/shopSetting.model");
-const { WARDS, PROVINCES, DEFAULT_RATES, grabFee, ghnFee, gramsOf, deliveryConfig, saveRates, estimateDelivery, signQuote, readQuote } = require("./delivery.service");
+const { WARDS, PROVINCES, DEFAULT_RATES, grabFee, slowFee, isSlowOpen, checkSlowOpen, ghnFee, gramsOf, deliveryConfig, saveRates, estimateDelivery, signQuote, readQuote } = require("./delivery.service");
 
 const stored = (delivery) => { ShopSetting.findOne = () => ({ lean: async () => (delivery ? { delivery } : null) }); };
 const [bottle, mini] = ["64b000000000000000000001", "64b000000000000000000002"];
@@ -41,8 +41,11 @@ test("the weight comes from the volume", () => {
 test("inside the city: Grab nearby, GHN beyond the table, the shop for the islands", async () => {
   stored(null);
   const near = { by: "GRAB", fee: 33000, grams: null };
-  assert.deepEqual(await estimateDelivery({ ward: "Phường Bến Thành " }, cart(3)), near);
-  assert.deepEqual(await estimateDelivery({ ward: "Phường Bến Thành".normalize("NFD"), city: "Hồ Chí Minh" }), near);
+  for (const [address, items] of [[{ ward: "Phường Bến Thành " }, cart(3)], [{ ward: "Phường Bến Thành".normalize("NFD"), city: "Hồ Chí Minh" }]]) {
+    const { slow, ...fast } = await estimateDelivery(address, items);
+    assert.deepEqual(fast, near);
+    assert.equal(slow.fee, 22000);
+  }
   assert.deepEqual(await estimateDelivery({ ward: "Xã Củ Chi" }, cart(1)), { by: "GHN", fee: 32000, grams: 1390 });
   assert.deepEqual(await estimateDelivery({ ward: "Xã Củ Chi" }, cart(3)), { by: "GHN", fee: 40000, grams: 4170 }); // (29.000 + 3 × 2.500) + 10%
   assert.equal((await estimateDelivery({ ward: "Đặc khu Côn Đảo" }, cart(1))).fee, null);
@@ -75,7 +78,7 @@ test("only sensible rates are stored", async () => {
   ShopSetting.findOneAndUpdate = async (_query, update) => { saved.push(update.$set.delivery); };
   await saveRates({ ...DEFAULT_RATES, firstFee: 0, extra: 1, ghn: { ...DEFAULT_RATES.ghn, surcharge: 0, extra: 1 } });
   assert.deepEqual(saved, [{ ...DEFAULT_RATES, firstFee: 0, ghn: { ...DEFAULT_RATES.ghn, surcharge: 0 } }]);
-  const wrongs = [{ perKm: -1 }, { perKm: "4742" }, { firstFee: NaN }, { maxKm: 1 }, { maxKm: null }, { firstFee: 9e9 }, { ghn: undefined }, { ghn: { ...DEFAULT_RATES.ghn, farStep: -1 } }];
+  const wrongs = [{ perKm: -1 }, { perKm: "4742" }, { firstFee: NaN }, { maxKm: 1 }, { maxKm: null }, { firstFee: 9e9 }, { ghn: undefined }, { ghn: { ...DEFAULT_RATES.ghn, farStep: -1 } }, { slow: undefined }, { slow: { ...DEFAULT_RATES.slow, until: 25 } }, { slow: { ...DEFAULT_RATES.slow, until: 8 } }];
   for (const wrong of wrongs) await assert.rejects(saveRates({ ...DEFAULT_RATES, ...wrong }), { statusCode: 400 });
   await assert.rejects(saveRates(undefined), { statusCode: 400 });
   assert.equal(saved.length, 1);
@@ -96,4 +99,24 @@ test("a GHN quote holds for its province and its goods", () => {
   assert.equal(readQuote(quote, { ...home, ward: "Ba Đình" }, [...cart(2, mini), ...cart(1)]).fee, 54000);
   assert.throws(() => readQuote(quote, home, cart(6)), { statusCode: 409 });
   assert.throws(() => readQuote(quote, { ...home, city: "Đồng Nai" }, [...cart(1), ...cart(2, mini)]), { statusCode: 409 });
+});
+
+const at = (time) => new Date(`2027-01-18T${time}+07:00`);
+
+test("4 hours: one price for each stretch, and only where it is cheaper than the fast one", async () => {
+  stored(null);
+  assert.deepEqual([1, 5, 5.1, 10, 15, 20, 30].map((km) => slowFee(km, DEFAULT_RATES)), [20000, 20000, 22000, 22000, 30000, 36000, 76000]);
+  const nearest = WARDS.reduce((best, ward) => (ward.km < best.km ? ward : best));
+  assert.equal("slow" in (await estimateDelivery({ ward: nearest.name })), false);
+  assert.equal("slow" in (await estimateDelivery({ ward: "Xã Củ Chi" }, cart(1))), false);
+  assert.equal("slow" in (await estimateDelivery({ city: "Hà Nội" }, cart(1))), false);
+});
+
+test("4 hours: taken from 8:00 until 14:00 in Vietnam, whatever the server's clock", async () => {
+  const open = (time) => isSlowOpen(DEFAULT_RATES, at(time));
+  assert.deepEqual(["00:30", "07:59", "08:00", "13:59", "14:00", "23:00"].map((time) => open(`${time}:59`)), [false, false, true, true, false, false]);
+  stored({ slow: { until: 12 } });
+  await checkSlowOpen("GRAB_4H", at("11:59:00"));
+  await assert.rejects(checkSlowOpen("GRAB_4H", at("12:00:00")), { statusCode: 409, message: /8h đến 12h/ });
+  await checkSlowOpen("GRAB", at("20:00:00"));
 });

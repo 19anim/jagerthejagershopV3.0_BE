@@ -43,6 +43,17 @@ const discountFor = ({ type, amount, percent, maxDiscount, minOrder, categories 
 
 const usable = (user, now = new Date()) => ({ user: user._id, usedAt: null, expiresAt: { $gt: now } });
 
+// The voucher behind a typed code, "huou abc234" too. Someone else's code gets the same answer as a wrong one.
+const findByCode = async (user, typed) => {
+  if (!user) throw fail(401, "Vui lòng đăng nhập bằng tài khoản đã nhận mã này.");
+  const letters = String(typed ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^HUOU/, "");
+  const voucher = /^[A-Z2-9]{6}$/.test(letters) ? await voucherModel.findOne({ code: `HUOU-${letters}`, user: user._id }).lean() : null;
+  if (!voucher) throw fail(404, "Mã không đúng hoặc không thuộc tài khoản này.");
+  if (voucher.usedAt) throw fail(409, "Mã này đã được dùng.");
+  if (voucher.expiresAt <= new Date()) throw fail(409, "Mã này đã hết hạn.");
+  return voucher;
+};
+
 const REASONS = {
   MIN_ORDER: "Đơn hàng chưa đủ giá trị tối thiểu để dùng mã này.",
   CATEGORY: "Mã này không áp dụng cho sản phẩm trong giỏ.",
@@ -74,4 +85,4 @@ const redeem = async ({ voucherId, user, phoneNumber, lines, shippingFee }) => {
 
 const release = (voucher) => voucherModel.updateOne({ _id: voucher._id }, { $set: { usedAt: null } });
 
-module.exports = { DAY_MS, fail, weekKey, weekStart, orderKey, isForOrder, newCode, discountFor, usable, redeem, release };
+module.exports = { DAY_MS, fail, weekKey, weekStart, orderKey, isForOrder, newCode, discountFor, findByCode, usable, redeem, release };
