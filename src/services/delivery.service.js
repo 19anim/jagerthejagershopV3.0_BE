@@ -2,6 +2,7 @@ const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
 const productModel = require("../model/product.model");
 const { ShopSetting } = require("../model/shopSetting.model");
+const { loadSchedule, isDayOff } = require("./schedule.service");
 // Every ward of the city since 1 July 2025, with its old names and the road distance from the shop in km,
 // measured once on OpenStreetMap data (© OpenStreetMap contributors, ODbL). Measure again if the shop moves.
 const WARDS = require("../data/hcmWards.json");
@@ -112,7 +113,7 @@ const weigh = async (items) => {
 };
 
 // { by, fee, grams } for an address and a cart. `fee` is null when the shop has to tell it. `slow` is the 4-hour
-// delivery { by, fee, grams, open, from, until }, only where Grab goes and where it costs less than the fast one.
+// delivery { by, fee, grams, open, isDayOff, from, until }, only where Grab goes and where it costs less than the fast one.
 const estimateDelivery = async (address, items = []) => {
   const { name, zone } = provinceOf(address);
   const rates = await loadRates();
@@ -127,7 +128,8 @@ const estimateDelivery = async (address, items = []) => {
   const fee = slowFee(ward.km, rates);
   if (fast.by !== "GRAB" || fee >= fast.fee) return fast;
   const { from, until } = rates.slow;
-  return { ...fast, slow: { by: "GRAB_4H", fee, grams, open: isSlowOpen(rates), from, until } };
+  const isOff = isDayOff(await loadSchedule());
+  return { ...fast, slow: { by: "GRAB_4H", fee, grams, open: !isOff && isSlowOpen(rates), isDayOff: isOff, from, until } };
 };
 
 // The fee shown to the buyer comes back with the order, so it is signed for what it depends on: the ward
@@ -157,7 +159,8 @@ const readQuote = (quote, address, items = []) => {
 // A 4-hour quote made just before closing time must not get through after it.
 const checkSlowOpen = async (by, now) => {
   if (by !== "GRAB_4H") return;
-  const rates = await loadRates();
+  const [rates, schedule] = await Promise.all([loadRates(), loadSchedule()]);
+  if (isDayOff(schedule, now)) throw fail(409, "Hôm nay shop nghỉ nên không giao trong 4 tiếng được. Vui lòng xem lại cách giao rồi đặt lại.");
   if (!isSlowOpen(rates, now)) throw fail(409, `Giao trong 4 tiếng chỉ nhận đơn từ ${rates.slow.from}h đến ${rates.slow.until}h. Vui lòng xem lại phí giao nhanh rồi đặt lại.`);
 };
 

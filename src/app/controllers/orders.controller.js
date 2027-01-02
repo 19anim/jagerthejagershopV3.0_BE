@@ -4,6 +4,7 @@ const orderModel = require("../../model/order.model");
 const statusModel = require("../../model/status.model");
 const productModel = require("../../model/product.model");
 const { estimateDelivery, readQuote, checkSlowOpen } = require("../../services/delivery.service");
+const { readDeliveryDay } = require("../../services/schedule.service");
 const voucherService = require("../../services/voucher.service");
 const { newTrackingKey, setOrderStatus, setCarrierCode, trackOrder } = require("../../services/orderStatus.service");
 const { readGift, showCard } = require("../../services/gift.service");
@@ -116,6 +117,7 @@ const createOrder = async ({
   voucherId = null,
   user = null,
   gift = null,
+  deliveryDay = null,
   source = "WEB",
 }) => {
   let reservedItems = [];
@@ -161,6 +163,7 @@ const createOrder = async ({
       status: defaultStatusDocument._id,
       trackingKey: newTrackingKey(),
       gift: gift || undefined,
+      deliveryDay: deliveryDay || undefined,
     });
 
     reservedItems = await reserveInventory(listItem);
@@ -281,6 +284,7 @@ const orderController = {
       const gift = readGift(order.gift);
       const { by, fee, grams } = deliveryQuote ? readQuote(deliveryQuote, userInfor, items) : await estimateDelivery(userInfor, items);
       await checkSlowOpen(by);
+      const deliveryDay = await readDeliveryDay(order.deliveryDay, by);
 
       const savedOrder = await createOrder({
         userName,
@@ -301,6 +305,7 @@ const orderController = {
         voucherId,
         user: req.user,
         gift,
+        deliveryDay,
         source: "WEB",
       });
       res.status(200).json(savedOrder);

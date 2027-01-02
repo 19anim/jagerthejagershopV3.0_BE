@@ -142,6 +142,28 @@ test("an order that stands still is stuck, later for GHN", () => {
   assert.deepEqual(reasons([since("SHIPPING", "2026-12-26T09:00:00", "GHN")]), [["STUCK", true]]);
 });
 
+test("orders for a chosen day wait for it, and press when it has come", () => {
+  const booked = (id, day, part, more) => order("2026-12-20T09:00:00", {
+    _id: `64b0000000000000000000${id}`, statusName: "CONFIRMED", history: [{ status: "CONFIRMED", at: vn("2026-12-20T10:00:00") }],
+    deliveryDay: { day, part, ...(part === "morning" ? { from: 8, until: 12 } : { from: 18, until: 21 }) }, ...more,
+  });
+  const rows = [
+    booked("a1", "2027-01-03", "morning"), booked("a2", "2027-01-02", "evening"), booked("a3", "2027-01-02", "morning"), booked("a4", "2027-01-02", "morning", { statusName: "SHIPPING" }),
+    booked("a5", "2027-01-01", "evening"), booked("a6", "2027-01-04", "morning"), booked("a7", "2027-01-01", "morning", { statusName: "COMPLETED" }), order("2027-01-02T13:00:00"),
+  ];
+  const { due, orders } = todoOf(rows, NOW);
+  assert.deepEqual(due.map(({ code, when, isUrgent }) => [code, when, isUrgent]), [
+    ["0000A5", "LATE", true], ["0000A3", "TODAY", true], ["0000A4", "TODAY", false], ["0000A2", "TODAY", false], ["0000A1", "TOMORROW", false],
+  ]);
+  assert.deepEqual(orders.map(({ reasons: list }) => list), [["CALL"]]); // not stuck while they wait
+  // Just before midnight the day after tomorrow is not due, at midnight it is.
+  const codes = (now) => todoOf([booked("a6", "2027-01-04", "morning")], vn(now)).due.length;
+  assert.deepEqual([codes("2027-01-02T23:59:59"), codes("2027-01-03T00:00:00")], [0, 1]);
+  // Ordered 40 days ahead and never called: still to do, not forgotten.
+  const early = order("2026-11-23T09:00:00", { deliveryDay: { day: "2027-01-05", part: "morning", from: 8, until: 12 } });
+  assert.deepEqual([todoOf([early], NOW).count, todoOf([early], NOW).old.count], [1, 0]);
+});
+
 test("an older order without a history says so instead of guessing since when", () => {
   const [row] = todoOf([order("2026-12-20T09:00:00", { statusName: "CONFIRMED", history: undefined })], NOW).orders;
   assert.deepEqual([row.since, row.reasons], [null, ["STUCK"]]);

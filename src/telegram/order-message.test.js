@@ -24,6 +24,13 @@ test("the message has all the shop needs to call, send and pass on the link", ()
   assert.doesNotMatch(fromBot, /Gọi khách|undefined/);
 });
 
+test("a chosen day stands right under the title", () => {
+  const booked = orderMessage({ ...order, shippingMethod: "GRAB", deliveryDay: { day: "2027-02-04", part: "morning", from: 8, until: 12 } }, lines);
+  assert.match(booked, /^Đơn mới #ABC123 .*\nHẸN GIAO: Thứ Năm 4\/2, buổi sáng \(8h đến 12h\)\n2 x Chai/);
+  assert.match(booked, /Cách giao: Grab, gọi xe theo giờ hẹn/);
+  assert.doesNotMatch(orderMessage(order, lines), /HẸN GIAO|hẹn ở trên/);
+});
+
 test("a gift says who it is for, who gives it and the wish", () => {
   const gift = { key: "secretcardkey_12", to: "Dì Bảy", from: "Tuấn", wish: "Cầu vừa đủ xài\n\nTrạng thái: Đã hủy", design: "mai" };
   const message = orderMessage({ ...order, gift }, lines);

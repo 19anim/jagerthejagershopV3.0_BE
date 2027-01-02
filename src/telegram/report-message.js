@@ -1,7 +1,9 @@
 const { STATUS_TEXT } = require("./order-message");
+const { deliveryDayText } = require("../services/schedule.service");
 
 // The answer to /baocao: how the shop is doing and what is waiting, short enough for a phone.
 const MAX_LINES = 5;
+const WHEN = { LATE: "TRỄ HẸN", TODAY: "hôm nay", TOMORROW: "ngày mai" };
 const SITE = process.env.SHOP_URL || "https://jagerthejagershop.netlify.app";
 
 const money = (amount) => `${amount.toLocaleString("vi-VN")}đ`;
@@ -33,7 +35,7 @@ const why = ({ reasons, since, createdAt, dueAt, status }, now) => [
 const list = (rows, all, line) => [...rows.slice(0, MAX_LINES).map(line), ...(all > MAX_LINES ? [`… và ${all - MAX_LINES} mục nữa`] : [])];
 
 const reportMessage = ({ now, todo, periods }) => {
-  const { stock, old, orders, count } = todo;
+  const { stock, old, orders, count, due } = todo;
   const waiting = [
     ...list(orders, count, (order) => `• #${order.code}: ${why(order, now)}`),
     ...list(stock, stock.length, ({ name, stock: left }) => `• ${left ? `Còn ${left}` : "Hết hàng"}: ${name}`),
@@ -44,6 +46,9 @@ const reportMessage = ({ now, todo, periods }) => {
     "",
     ...periods.flatMap(periodLines),
     "",
+    ...(due.length
+      ? ["Hẹn giao:", ...list(due, due.length, ({ code, when, status, deliveryDay }) => `• #${code}: ${WHEN[when]}, ${deliveryDayText(deliveryDay)}, ${STATUS_TEXT[status] || status}`), ""]
+      : []),
     waiting.length ? "Cần làm ngay:" : "Không có việc nào đang chờ.",
     ...waiting,
     "",

@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const { orderCode, trackingUrl } = require("../services/orderStatus.service");
+const { deliveryDayText } = require("../services/schedule.service");
 
 // The message the shop gets for an order, and the buttons under it that move the order along.
 const PAY_LATER = "TO_ARRANGE";
@@ -17,7 +18,8 @@ const STATUS_LINE = "\n\nTrạng thái: ";
 
 const vnTime = (date) => date.toLocaleTimeString("en-GB", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" });
 
-const sendWith = ({ shippingMethod, shippingGrams }, now) => {
+const sendWith = ({ shippingMethod, shippingGrams, deliveryDay }, now) => {
+  if (deliveryDay) return "Grab, gọi xe theo giờ hẹn ở trên";
   if (shippingMethod === "GRAB") return "Grab giao nhanh";
   if (shippingMethod === "GRAB_4H") return `Grab 4 tiếng, giao trước ${vnTime(new Date(now.getTime() + SLOW_HOURS * 3600000))}`;
   if (shippingMethod === "GHN") return `GHN, khoảng ${(shippingGrams / 1000).toFixed(1).replace(".", ",")} kg`;
@@ -31,12 +33,13 @@ const giftLines = ({ gift }) =>
     : [];
 
 const orderMessage = (order, lines, now = new Date()) => {
-  const { userName, isGuess, total, paymentMethod, receipentName, phoneNumber, address, ward, city, source, trackingKey, gift } = order;
+  const { userName, isGuess, total, paymentMethod, receipentName, phoneNumber, address, ward, city, source, trackingKey, gift, deliveryDay } = order;
   const { shippingFee, shippingPending, discountType, discountValue, voucherCode, voucherDiscount } = order;
   const by = sendWith(order, now);
   const isWeb = source === "WEB";
   return [
     `Đơn mới #${orderCode(order)}${isWeb ? ` (${isGuess ? "khách vãng lai" : `tài khoản ${userName}`})` : " (tạo từ Telegram)"}`,
+    deliveryDay && `HẸN GIAO: ${deliveryDayText(deliveryDay)}`,
     ...lines.map(({ quantity, name }) => `${quantity} x ${name}`),
     "",
     `Tổng: ${total} VNĐ`,
