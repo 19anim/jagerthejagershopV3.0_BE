@@ -132,10 +132,6 @@ const ProductController = {
         productInformation.assetId = resolved.assetId;
       }
 
-      if (!productInformation.image) {
-        return res.status(400).json({ errorMessage: "Vui lòng chọn ảnh sản phẩm." });
-      }
-
       const savedProduct = await new productModel(productInformation).save();
       try {
         if (savedProduct.category) {

@@ -79,10 +79,6 @@ const CategoriesController = {
         categoryInformation.assetId = resolved.assetId;
       }
 
-      if (!categoryInformation.image) {
-        return res.status(400).json({ errorMessage: "Vui lòng chọn ảnh danh mục." });
-      }
-
       const savedNewCategory = await new categoryModel(categoryInformation).save();
       return res.status(200).json(savedNewCategory);
     } catch (error) {
