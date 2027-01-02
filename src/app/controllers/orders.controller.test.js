@@ -6,6 +6,8 @@ const userModel = require("../../model/user.model");
 const roleModel = require("../../model/role.model");
 const statusModel = require("../../model/status.model");
 const productModel = require("../../model/product.model");
+const comboModel = require("../../model/combo.model");
+const voucherModel = require("../../model/voucher.model");
 const { ShopSetting } = require("../../model/shopSetting.model");
 const orderModel = require("../../model/order.model");
 const { signQuote } = require("../../services/delivery.service");
@@ -20,18 +22,23 @@ const res = () => ({
 const productId = "64b000000000000000000001";
 const userInfor = { receipentName: "An", phoneNumber: "0900000001", address: "12 Lê Lợi", ward: "Phường Bến Thành" };
 
+const miniId = "64b000000000000000000002";
+const bottle = { _id: productId, name: "Chai 700ml", priceInInteger: 430000, category: null, stock: 50 };
+const mini = { _id: miniId, name: "Chai 40ml", priceInInteger: 80000, category: null, stock: 50 };
+
 const grab = (fee) => signQuote({ by: "GRAB", fee, grams: null }, userInfor);
 
-const place = async (order) => {
+const place = async (order, { products = [bottle], combos = [], reserved = [], user } = {}) => {
   const saved = [];
   userModel.findOne = async () => null;
   statusModel.findOne = async () => ({ _id: "64b000000000000000000009" });
-  productModel.find = async () => [{ _id: productId, name: "Chai 700ml", priceInInteger: 430000, category: null }];
-  productModel.updateOne = async () => ({ modifiedCount: 1 });
+  productModel.find = async () => products;
+  productModel.updateOne = async ({ _id }, { $inc }) => { reserved.push([String(_id), $inc.stock]); return { modifiedCount: 1 }; };
+  comboModel.find = () => ({ lean: async () => combos });
   orderModel.prototype.save = async function save() { saved.push(this); return this; };
   const r = res();
   const items = [{ _id: productId, quantity: 2, name: "Chai 700ml", priceInInteger: 1 }];
-  await placeOrderAndSendMessage({ body: { order: { userInfor, items, paymentMethod: "CASH", deliveryQuote: grab(32000), ...order } } }, r);
+  await placeOrderAndSendMessage({ user, body: { order: { userInfor, items, paymentMethod: "CASH", deliveryQuote: grab(32000), ...order } } }, r);
   return { r, saved };
 };
 
@@ -145,4 +152,56 @@ test("signing up cannot ask for the admin role", async () => {
   await addUser({ body: { userName: "a", email: "a@example.com", password: "x", role: "ADMIN" } }, r);
   assert.equal(r.statusCode, 200);
   assert.deepEqual(asked, ["NORMAL_USER"]);
+});
+
+const pair = { _id: "64b0000000000000000000c1", name: "Quà biếu", price: 480000, enabled: true, startDay: null, endDay: null, items: [{ product: productId, quantity: 1 }, { product: miniId, quantity: 1 }] };
+const items = [{ _id: productId, quantity: 2 }, { _id: miniId, quantity: 1 }];
+
+test("a combo in the cart lowers the total, and the order keeps what each line cost", async () => {
+  const reserved = [];
+  const shop = { products: [bottle, mini], combos: [pair], reserved };
+  const { r, saved } = await place({ items, total: "942.000" }, shop); // 480.000 + 430.000 + 32.000
+  assert.equal(r.statusCode, 200);
+  const order = saved[0].toObject();
+  assert.deepEqual([order.total, order.subtotal, order.offerDiscount], ["942.000", 940000, 30000]);
+  assert.deepEqual(order.offers.map(({ kind, name, count, saving }) => ({ kind, name, count, saving })), [{ kind: "COMBO", name: "Quà biếu", count: 1, saving: 30000 }]);
+  assert.deepEqual(order.items.map(({ price }) => price), [430000, 80000]);
+  assert.equal(order.items.reduce((sum, { amount }) => sum + amount, 0), 910000);
+  assert.deepEqual(reserved, [[productId, -2], [miniId, -1]]); // the stock of the bottles, not of the combo
+  // A page that does not know the combo yet, or still shows one that has ended, asks to look again.
+  assert.equal((await place({ items, total: "972.000" }, shop)).r.statusCode, 409);
+  const ended = await place({ items, total: "942.000" }, { ...shop, combos: [{ ...pair, endDay: "2026-01-01" }] });
+  assert.equal(ended.r.statusCode, 409);
+  assert.equal(ended.saved.length, 0);
+});
+
+test("a quantity price is applied by itself", async () => {
+  const products = [{ ...bottle, quantityPrices: [{ from: 2, price: 400000 }] }];
+  const { r, saved } = await place({ total: "832.000" }, { products });
+  assert.equal(r.statusCode, 200);
+  assert.deepEqual([saved[0].offerDiscount, saved[0].offers[0].from, saved[0].items[0].price, saved[0].items[0].amount], [60000, 2, 430000, 800000]);
+});
+
+test("without offers an order has none", async () => {
+  const { saved } = await place({ total: "892.000" });
+  const { offers, offerDiscount, subtotal } = saved[0].toObject();
+  assert.deepEqual([offers, offerDiscount, subtotal], [[], 0, 860000]);
+});
+
+test("a code for 10% counts on what is left after the combo", async () => {
+  const voucher = { _id: "64b0000000000000000000d1", code: "HUOU-ABC234", week: "order:1", type: "BILL", percent: 10, minOrder: 0, categories: [] };
+  voucherModel.findOne = async () => voucher;
+  voucherModel.findOneAndUpdate = async () => voucher;
+  const findOne = statusModel.findOne;
+  const shop = { products: [bottle, mini], combos: [pair], user: { _id: "u", userName: "an" } };
+  const order = { items, voucherId: voucher._id, total: "851.000" }; // 910.000 - 91.000 + 32.000
+  const redeemStatus = { _id: "64b000000000000000000009", lean: async () => null };
+  const { r, saved } = await (async () => {
+    const run = place(order, shop);
+    statusModel.findOne = () => Object.assign(Promise.resolve(redeemStatus), { lean: async () => null });
+    return run;
+  })();
+  statusModel.findOne = findOne;
+  assert.equal(r.statusCode, 200, r.body?.errorMessage);
+  assert.deepEqual([saved[0].voucherDiscount, saved[0].offerDiscount, saved[0].total], [91000, 30000, "851.000"]);
 });

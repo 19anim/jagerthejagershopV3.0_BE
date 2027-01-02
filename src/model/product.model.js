@@ -61,6 +61,8 @@ const productSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    // What one bottle costs from this many on. Only the offers page writes it.
+    quantityPrices: [{ _id: false, from: Number, price: Number }],
   },
   { timestamps: true }
 );

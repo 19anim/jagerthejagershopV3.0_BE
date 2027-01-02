@@ -23,6 +23,7 @@ const normalizeProductFields = (body) => {
   if (product.name) product.slug = slugify(product.name, { lower: true });
   delete product.assetId;
   delete product.imagePublicId;
+  delete product.quantityPrices; // has its own page and checks, see offer.service
 
   if (typeof product.shop3dModel === "string") {
     const trimmed = product.shop3dModel.trim();
@@ -222,3 +223,4 @@ const ProductController = {
 };
 
 module.exports = ProductController;
+module.exports.withLiveImages = withLiveImages;

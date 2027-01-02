@@ -130,6 +130,10 @@ test("a bill voucher respects its cap, minimum and categories", () => {
   assert.equal(discountFor({ ...bill, categories: ["zippo"] }, cart).reason, "CATEGORY");
   assert.equal(discountFor({ ...bill, minOrder: 2000000 }, cart).reason, "MIN_ORDER");
   assert.equal(discountFor({ type: "SHIPPING", amount: 20000, categories: ["glass"] }, cart).reason, "CATEGORY");
+  // After a combo the line costs less, and the code works on that.
+  const cheaper = { ...cart, lines: [{ ...bottle, amount: 900000 }, glass] };
+  assert.equal(discountFor(bill, cheaper).amount, 100000);
+  assert.equal(discountFor({ ...bill, minOrder: 1050000 }, cheaper).reason, "MIN_ORDER");
 });
 
 test("a week starts on Monday, Vietnam time", () => {

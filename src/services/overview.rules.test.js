@@ -210,3 +210,19 @@ test("codes are counted for the game they came from, also when they were given b
   ]);
   assert.deepEqual(rewards.map(({ type, given, used }) => [type, given, used]), [["SHIPPING", 2, 2], ["BILL", 1, 0]]);
 });
+
+test("combos and quantity prices are counted from the sales, and older orders have none", () => {
+  const combo = (saving) => ({ kind: "COMBO", name: "Quà biếu", count: 1, saving });
+  const result = sales([
+    order("2027-01-02T09:00:00", { total: "500.000", offers: [combo(30000), { kind: "QUANTITY", name: "Chai 40ml", count: 10, saving: 50000 }], offerDiscount: 80000 }),
+    order("2027-01-02T10:00:00", { total: "480.000", offers: [combo(30000)], offerDiscount: 30000 }),
+    order("2027-01-02T11:00:00", { statusName: "CANCELLED", offers: [combo(30000)], offerDiscount: 30000 }),
+    order("2027-01-02T12:00:00"),
+  ]);
+  assert.deepEqual([result.orders, result.money], [3, 1080000]); // the totals are what was paid, as before
+  assert.deepEqual(result.offers, {
+    orders: 2, money: 980000, discount: 110000,
+    rows: [{ kind: "COMBO", name: "Quà biếu", times: 2, count: 2, discount: 60000 }, { kind: "QUANTITY", name: "Chai 40ml", times: 1, count: 10, discount: 50000 }],
+  });
+  assert.deepEqual(sales([order("2027-01-02T12:00:00")]).offers, { orders: 0, money: 0, discount: 0, rows: [] });
+});

@@ -3,7 +3,9 @@ const TelegramBot = require("node-telegram-bot-api");
 const userModel = require("../model/user.model");
 const productModel = require("../model/product.model");
 const categoryModel = require("../model/category.model");
-const { createOrder } = require("../app/controllers/orders.controller");
+const { createOrder, loadLines, computeTotal } = require("../app/controllers/orders.controller");
+const { priceLines } = require("../services/offer.service");
+const { offerLines } = require("./order-message");
 const { handleOrderPress, handleCarrierReply } = require("./order-press");
 const { handleReviewPress } = require("./review-message");
 const { reportMessage } = require("./report-message");
@@ -121,26 +123,16 @@ const sendDiscountOptions = async (chatId) => {
 };
 
 const sendConfirmSummary = async (chatId, session) => {
-  const products = await productModel.find({ _id: { $in: session.cart.map((entry) => entry.productId) } });
-  const priceById = new Map(products.map((product) => [String(product._id), product.priceInInteger]));
-  const nameById = new Map(products.map((product) => [String(product._id), product.name]));
-
-  let subtotal = 0;
-  const lines = session.cart.map((entry) => {
-    const lineTotal = (priceById.get(entry.productId) || 0) * entry.quantity;
-    subtotal += lineTotal;
-    return `${entry.quantity} x ${nameById.get(entry.productId) || entry.productId} = ${lineTotal} VNĐ`;
-  });
-
-  let discountAmount = 0;
-  if (session.discountType === "FLAT") discountAmount = session.discountValue;
-  if (session.discountType === "PERCENT") discountAmount = Math.round((subtotal * session.discountValue) / 100);
-  const total = Math.max(subtotal - discountAmount, 0) + session.shippingFee;
+  // The same prices as on the website: combos and quantity prices count here too, the discount comes on top.
+  const { lines, offers, subtotal, total: goods } = await priceLines(await loadLines(session.cart.map(({ productId, quantity }) => ({ item: productId, quantity }))));
+  const total = computeTotal(goods, session.shippingFee, session.discountType, session.discountValue);
+  const discountAmount = goods + session.shippingFee - total;
 
   const summary = [
     "Order summary:",
-    ...lines,
+    ...lines.map(({ quantity, name, price }) => `${quantity} x ${name} = ${price * quantity} VNĐ`),
     `Subtotal: ${subtotal} VNĐ`,
+    ...offerLines({ offers }),
     `Shipping: ${session.shippingFee} VNĐ`,
     session.discountType ? `Discount: -${discountAmount} VNĐ` : null,
     `Total: ${total} VNĐ`,

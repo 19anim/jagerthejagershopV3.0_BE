@@ -115,6 +115,16 @@ const productsOf = (sales) => {
   return { top: all.slice(0, TOP_PRODUCTS), rest: { products: rest.length, quantity: sum(rest, ({ quantity }) => quantity) } };
 };
 
+// What combos and quantity prices did: the sales that used one, and each offer by what it took off. Names come from the
+// orders, so a combo that was deleted since is still there.
+const offersOf = (sales) => {
+  const used = sales.filter(({ offers }) => offers?.length > 0);
+  const rows = groupBy(used.flatMap(({ offers }) => offers), ({ kind, name }) => JSON.stringify({ kind, name }))
+    .map(([key, some]) => ({ ...JSON.parse(key), times: some.length, count: sum(some, ({ count: n }) => n || 0), discount: sum(some, ({ saving }) => saving || 0) }))
+    .sort((a, b) => b.discount - a.discount);
+  return { ...count(used), discount: sum(used, ({ offerDiscount }) => offerDiscount || 0), rows };
+};
+
 const daysOf = (sales, { from, to }) => {
   const byDay = new Map(groupBy(sales, ({ createdAt }) => dayKey(createdAt)));
   const days = [];
@@ -135,6 +145,7 @@ const salesOf = (orders, period) => {
     before: totals(orders.filter(within(period.before))),
     days: daysOf(sales, period),
     products: productsOf(sales),
+    offers: offersOf(sales),
     areas: areasOf(sales),
     methods: groupBy(sales, methodOf).map(([method, some]) => ({ method, ...count(some) })).sort(byOrders),
     // What these numbers cannot know.

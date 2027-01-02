@@ -8,7 +8,7 @@ const { monthKey } = require("../utils/vnTime.utils");
 const { LOW_STOCK, periodOf, within, totals, salesOf, todoOf, gameOf } = require("./overview.rules");
 
 // Everything the overview reads from an order. No name, no phone number, no street.
-const FIELDS = "total status source items createdAt history shippingFee shippingPending shippingMethod deliveryDay ward district city voucherCode voucherDiscount";
+const FIELDS = "total status source items createdAt history shippingFee shippingPending shippingMethod deliveryDay ward district city voucherCode voucherDiscount offers offerDiscount";
 const CLOSED = ["COMPLETED", "CANCELLED"];
 const BOARD_GAMES = ["night", "lion"];
 

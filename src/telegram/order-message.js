@@ -32,6 +32,11 @@ const giftLines = ({ gift }) =>
     ? ["", "QUÀ TẶNG, khách tự gửi thiệp Tết điện tử (shop không cần in)", `Thiệp gửi: ${gift.to}`, `Người tặng: ${gift.from}`, `Lời chúc: ${gift.wish.replace(/\n/g, " / ")}`]
     : [];
 
+// Combos and quantity prices. The bottles themselves are in the list above, so the shop packs from that.
+const offerLines = ({ offers = [] }) =>
+  offers.map(({ kind, name, count, from, saving }) =>
+    `${kind === "COMBO" ? `${/^combo\s/i.test(name) ? "" : "Combo "}${name}${count > 1 ? ` x${count}` : ""}` : `Giá từ ${from} chai, ${name}`}: -${saving.toLocaleString("vi-VN")} VNĐ`);
+
 const orderMessage = (order, lines, now = new Date()) => {
   const { userName, isGuess, total, paymentMethod, receipentName, phoneNumber, address, ward, city, source, trackingKey, gift, deliveryDay } = order;
   const { shippingFee, shippingPending, discountType, discountValue, voucherCode, voucherDiscount } = order;
@@ -41,6 +46,7 @@ const orderMessage = (order, lines, now = new Date()) => {
     `Đơn mới #${orderCode(order)}${isWeb ? ` (${isGuess ? "khách vãng lai" : `tài khoản ${userName}`})` : " (tạo từ Telegram)"}`,
     deliveryDay && `HẸN GIAO: ${deliveryDayText(deliveryDay)}`,
     ...lines.map(({ quantity, name }) => `${quantity} x ${name}`),
+    ...offerLines(order),
     "",
     `Tổng: ${total} VNĐ`,
     shippingPending ? "Phí giao: CHƯA TÍNH, cần báo cho khách" : shippingFee > 0 && `Trong đó phí giao: ${shippingFee.toLocaleString("vi-VN")} VNĐ`,
@@ -80,4 +86,4 @@ const cancelButtons = ({ _id }) => ({ inline_keyboard: [[button("Chắc chắn h
 const withStatus = (text, { carrierCode }, status, now = new Date()) =>
   `${text.split(STATUS_LINE)[0]}${STATUS_LINE}${STATUS_TEXT[status]} (${vnTime(now)})${carrierCode ? `\nMã vận đơn: ${carrierCode}` : ""}`;
 
-module.exports = { PAY_LATER, STATUS_TEXT, NEXT, orderMessage, readPress, orderButtons, cancelButtons, withStatus };
+module.exports = { PAY_LATER, STATUS_TEXT, NEXT, offerLines, orderMessage, readPress, orderButtons, cancelButtons, withStatus };

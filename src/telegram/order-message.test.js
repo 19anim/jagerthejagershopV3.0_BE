@@ -82,3 +82,10 @@ test("the private link cannot be guessed and hides the phone number", async () =
   assert.deepEqual([900000001, "0900000001", 84900000001, 1, undefined].map(maskPhone), ["090****001", "090****001", "090****001", "", ""]);
   for (const key of ["", "short", undefined, { $ne: null }, "64b000000000000000abc123"]) await assert.rejects(trackOrder(key), { statusCode: 404 });
 });
+
+test("combos and quantity prices stand under the bottles, and an order without them looks as before", () => {
+  const offers = [{ kind: "COMBO", name: "Quà biếu", count: 2, saving: 60000 }, { kind: "COMBO", name: "Combo Mini", count: 1, saving: 5000 }, { kind: "QUANTITY", name: "Chai 700ml", count: 6, from: 6, saving: 180000 }];
+  const message = orderMessage({ ...order, offers }, lines);
+  assert.ok(message.includes("2 x Chai 700ml\nCombo Quà biếu x2: -60.000 VNĐ\nCombo Mini: -5.000 VNĐ\nGiá từ 6 chai, Chai 700ml: -180.000 VNĐ\n\nTổng: 882.000 VNĐ"));
+  assert.equal(orderMessage({ ...order, offers: [] }, lines), orderMessage(order, lines));
+});

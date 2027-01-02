@@ -26,10 +26,11 @@ const isForOrder = ({ week }) => String(week).startsWith(ORDER_PREFIX);
 const LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I/L
 const newCode = () => `HUOU-${Array.from({ length: 6 }, () => LETTERS[crypto.randomInt(LETTERS.length)]).join("")}`;
 
-// What a voucher takes off. `lines` is [{ price, quantity, category }]. A reason instead of an
-// amount means it does not fit this cart.
+// What a voucher takes off. `lines` is [{ price, quantity, category, amount }], `amount` being what the line costs after
+// combos and quantity prices: a code works on what is really paid. A reason instead of an amount means it does not fit
+// this cart.
 const discountFor = ({ type, amount, percent, maxDiscount, minOrder, categories }, { lines, shippingFee }) => {
-  const sum = (some) => some.reduce((total, line) => total + line.price * line.quantity, 0);
+  const sum = (some) => some.reduce((total, line) => total + (line.amount ?? line.price * line.quantity), 0);
   if (sum(lines) < (minOrder || 0)) return { amount: 0, reason: "MIN_ORDER" };
   const only = (categories || []).map(String);
   const fits = lines.filter((line) => only.length === 0 || only.includes(String(line.category)));
