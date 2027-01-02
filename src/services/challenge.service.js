@@ -18,11 +18,11 @@ const DUPLICATE_KEY = 11000;
 const hash = (text) => crypto.createHash("sha256").update(text).digest("base64url");
 
 // A nickname: letters, digits and a few signs. Nothing that could be a link or a phone number.
-const cleanName = (typed) => {
+const cleanName = (typed, max = NAME_LENGTH) => {
   if (typed === undefined || typed === null) return "";
   if (typeof typed !== "string" || typed.length > 200) throw fail(400, "Biệt danh không hợp lệ.");
   const name = typed.normalize("NFC").replace(/\s+/g, " ").trim();
-  if ([...name].length > NAME_LENGTH) throw fail(400, `Biệt danh tối đa ${NAME_LENGTH} ký tự.`);
+  if ([...name].length > max) throw fail(400, `Biệt danh tối đa ${max} ký tự.`);
   if (!/^[\p{L}\p{M}\p{N} '_-]*$/u.test(name)) throw fail(400, "Biệt danh chỉ gồm chữ, số và khoảng trắng.");
   if ((name.match(/\p{N}/gu) || []).length >= PHONE_DIGITS) throw fail(400, "Đừng ghi số điện thoại vào biệt danh nhé.");
   return name;

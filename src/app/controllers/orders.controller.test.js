@@ -39,6 +39,8 @@ test("the total comes from database prices, not from the request", async () => {
   assert.equal(r.statusCode, 200);
   assert.equal(saved[0].total, "892.000");
   assert.equal(saved[0].shippingFee, 32000);
+  // Kept with the order, so that buying it again can tell what changed.
+  assert.deepEqual(saved[0].toObject().items.map(({ quantity, price }) => [quantity, price]), [[2, 430000]]);
 });
 
 test("an order to another province goes by GHN, for the goods the fee was made for", async () => {

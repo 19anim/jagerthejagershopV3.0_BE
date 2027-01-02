@@ -5,6 +5,7 @@ const productModel = require("../model/product.model");
 const categoryModel = require("../model/category.model");
 const { createOrder } = require("../app/controllers/orders.controller");
 const { handleOrderPress, handleCarrierReply } = require("./order-press");
+const { handleReviewPress } = require("./review-message");
 const { reportMessage } = require("./report-message");
 const { getReport } = require("../services/overview.service");
 
@@ -392,6 +393,7 @@ const handleMessage = async (msg) => {
 
 const handleCallbackQuery = async (query) => {
   if (await handleOrderPress(bot, query)) return;
+  if (await handleReviewPress(bot, query)) return;
   const chatId = query.message.chat.id;
   const session = getSession(chatId);
   const data = query.data;

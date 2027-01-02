@@ -41,6 +41,8 @@ const OrderSchema = new mongoose.Schema(
           ref: "Products",
         },
         quantity: Number,
+        // What one of them cost at the time. Older orders do not have it.
+        price: Number,
       },
     ],
     total: {

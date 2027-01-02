@@ -144,7 +144,7 @@ const createOrder = async ({
       ward,
       district,
       city,
-      items: listItem,
+      items: lines.map(({ item, quantity, price }) => ({ item, quantity, price })),
       total,
       userName,
       isGuess,
