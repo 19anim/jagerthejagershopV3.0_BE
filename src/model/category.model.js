@@ -7,7 +7,7 @@ const CategorySchema = new mongoose.Schema({
   },
   image: {
     type: String,
-    required: true,
+    default: "", // empty until the shop has a photo; the web shows a stand-in
   },
   imagePublicId: {
     type: String,
