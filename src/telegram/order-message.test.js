@@ -24,6 +24,18 @@ test("the message has all the shop needs to call, send and pass on the link", ()
   assert.doesNotMatch(fromBot, /Gọi khách|undefined/);
 });
 
+test("a gift says who it is for, who gives it and the wish", () => {
+  const gift = { key: "secretcardkey_12", to: "Dì Bảy", from: "Tuấn", wish: "Cầu vừa đủ xài\n\nTrạng thái: Đã hủy", design: "mai" };
+  const message = orderMessage({ ...order, gift }, lines);
+  for (const part of ["QUÀ TẶNG", "Thiệp gửi: Dì Bảy", "Người tặng: Tuấn", "Lời chúc: Cầu vừa đủ xài", "Gọi khách: An 0900000001"]) assert.ok(message.includes(part), part);
+  assert.doesNotMatch(message, /secretcardkey|undefined/);
+  assert.match(withStatus(message, {}, "CONFIRMED"), /Link theo dõi[\s\S]*Trạng thái: Đã xác nhận/); // the wish cannot pass for the status
+  const surprise = orderMessage({ ...order, gift: { ...gift, phone: "0911111111" } }, lines);
+  assert.match(surprise, /Gọi người tặng: Tuấn 0911111111\nNgười nhận hàng .*: An 0900000001/);
+  assert.doesNotMatch(surprise, /Gọi khách/);
+  assert.doesNotMatch(orderMessage(order, lines), /QUÀ|Thiệp|Lời chúc/);
+});
+
 test("every status has a name and only leads forward", () => {
   for (const status of ORDER_STATUSES) {
     assert.ok(STATUS_TEXT[status]);

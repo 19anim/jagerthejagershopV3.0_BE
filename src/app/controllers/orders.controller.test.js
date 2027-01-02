@@ -66,6 +66,26 @@ test("a 4-hour order is refused outside its hours, even with a quote from before
   assert.equal(late.saved.length, 0);
 });
 
+test("a gift is saved with its card, and an order without one has none", async () => {
+  const gift = { to: "Dì Bảy", from: "Tuấn", wish: "Cầu vừa đủ xài", design: "song" };
+  const { r, saved } = await place({ total: "892.000", gift });
+  assert.equal(r.statusCode, 200);
+  const { key, ...rest } = saved[0].toObject().gift;
+  assert.deepEqual(rest, gift);
+  assert.match(key, /^[\w-]{16}$/);
+  assert.notEqual(key, saved[0].trackingKey);
+  assert.equal(saved[0].total, "892.000"); // the card is free
+  const plain = await place({ total: "892.000" });
+  assert.ok(!("gift" in plain.saved[0].toObject()));
+});
+
+test("a card that is not complete stops the order before anything is taken from stock", async () => {
+  const { r, saved } = await place({ total: "892.000", gift: { to: "Dì Bảy", from: "", wish: "x", design: "mai" } });
+  assert.equal(r.statusCode, 400);
+  assert.match(r.body.errorMessage, /Thiệp cần có/);
+  assert.equal(saved.length, 0);
+});
+
 test("without a payment method the order says that it is not paid", async () => {
   const { saved } = await place({ total: "892.000", paymentMethod: undefined });
   assert.equal(saved[0].paymentMethod, "TO_ARRANGE");
