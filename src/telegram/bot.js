@@ -5,6 +5,8 @@ const productModel = require("../model/product.model");
 const categoryModel = require("../model/category.model");
 const { createOrder } = require("../app/controllers/orders.controller");
 const { handleOrderPress, handleCarrierReply } = require("./order-press");
+const { reportMessage } = require("./report-message");
+const { getReport } = require("../services/overview.service");
 
 const ADMIN_ROLE = "ADMIN";
 const PAGE_SIZE = 6;
@@ -19,12 +21,14 @@ const BOT_COMMANDS = [
   { command: "link", description: "Link this chat to your admin account: /link <code>" },
   { command: "neworder", description: "Start creating a new order" },
   { command: "stock", description: "View and edit product stock" },
+  { command: "baocao", description: "Doanh số và việc cần làm ngay" },
 ];
 
 const HELP_TEXT = [
   "Available commands:",
   "/neworder — start creating a new order",
   "/stock — view and edit product stock",
+  "/baocao — doanh số và việc cần làm ngay",
   "/link <code> — link this chat to your admin account",
   "/help — show this message",
 ].join("\n");
@@ -250,6 +254,21 @@ const handleStockCommand = async (chatId) => {
   await sendStockCategoryList(chatId);
 };
 
+// Read only, and for the same chats as the two commands above.
+const handleReportCommand = async (chatId) => {
+  const admin = await findLinkedAdmin(chatId);
+  if (!admin) {
+    await bot.sendMessage(chatId, "Chat này chưa liên kết với tài khoản quản trị. Bạn lấy mã ở trang Tài khoản trên website rồi gửi /link <mã> vào đây.");
+    return;
+  }
+  try {
+    await bot.sendMessage(chatId, reportMessage(await getReport()), { disable_web_page_preview: true });
+  } catch (error) {
+    console.error("Telegram report failed:", error.message);
+    await bot.sendMessage(chatId, "Chưa lấy được số liệu, bạn thử lại sau ít phút.");
+  }
+};
+
 const handleLinkCommand = async (chatId, code) => {
   if (!code) {
     await bot.sendMessage(chatId, "Usage: /link <code>");
@@ -294,6 +313,12 @@ const handleMessage = async (msg) => {
 
   if (text === "/stock") {
     await handleStockCommand(chatId);
+    return;
+  }
+
+  // In a group Telegram adds the bot's name: "/baocao@name".
+  if (/^\/baocao(@\w+)?$/i.test(text)) {
+    await handleReportCommand(chatId);
     return;
   }
 

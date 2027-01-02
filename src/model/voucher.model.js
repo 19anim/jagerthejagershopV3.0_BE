@@ -9,6 +9,7 @@ const voucherSchema = new mongoose.Schema(
     // What it was given for: "2027-01-18" is the free one of that week, "order:<id>" the one for an order.
     week: { type: String, required: true },
     runId: { type: String, required: true, unique: true },
+    game: { type: String, default: null }, // the mini game it was won in; codes from before this field have none
     score: { type: Number, required: true },
     type: { type: String, enum: ["SHIPPING", "BILL"], required: true },
     amount: { type: Number, default: 0 },

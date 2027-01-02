@@ -1,5 +1,19 @@
 const mongoose = require("mongoose");
 
+// The Tết card that goes with a gift, see gift.service. `key` opens the card and nothing else.
+const GiftSchema = new mongoose.Schema(
+  {
+    key: { type: String, unique: true, sparse: true },
+    to: String,
+    from: String,
+    wish: String,
+    design: String,
+    // The giver's own number, when the phone number of the order is the receiver's.
+    phone: String,
+  },
+  { _id: false }
+);
+
 const OrderSchema = new mongoose.Schema(
   {
     receipentName: {
@@ -85,6 +99,8 @@ const OrderSchema = new mongoose.Schema(
     },
     // The key of the buyer's private link. Orders from before the link have none.
     trackingKey: { type: String, unique: true, sparse: true },
+    // Only there when the order was bought as a gift.
+    gift: { type: GiftSchema, default: undefined },
     // The parcel number at GHN.
     carrierCode: { type: String, default: null },
     // When the order reached each status after CREATED.
@@ -97,6 +113,10 @@ const OrderSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+// The overview looks up orders by day, and those still open.
+OrderSchema.index({ createdAt: 1 });
+OrderSchema.index({ status: 1 });
 
 const Order = mongoose.model("Orders", OrderSchema);
 module.exports = Order;

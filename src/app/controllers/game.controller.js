@@ -39,7 +39,7 @@ const nextClaim = async (user, { orderBonus }, now) => {
 
 const claim = async ({ user, body }) => {
   const { result, score: tierScore } = body || {};
-  const { id: runId, score } = gameService.readResult(result);
+  const { id: runId, score, game } = gameService.readResult(result);
   const config = await gameService.readConfig();
   if (!config.enabled || !config.rewardsEnabled) throw fail(409, "Hiện shop chưa phát mã giảm giá.");
   const tier = config.tiers.find((one) => one.score === tierScore);
@@ -58,7 +58,7 @@ const claim = async ({ user, body }) => {
   const { score: _tier, ...reward } = tier;
   try {
     const voucher = await voucherModel.create({
-      ...reward, code: newCode(), user: user._id, week, runId, score,
+      ...reward, code: newCode(), user: user._id, week, runId, score, game,
       expiresAt: new Date(now.getTime() + config.voucherDays * DAY_MS),
     });
     return toVoucher(voucher);
