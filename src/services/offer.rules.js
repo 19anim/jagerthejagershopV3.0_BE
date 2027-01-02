@@ -144,4 +144,4 @@ const suggestCombo = (lines, combos, priced = priceCart(lines, combos)) => {
     .sort((a, b) => b.saving - a.saving || a.extra - b.extra || a.combo.id.localeCompare(b.combo.id))[0] || null;
 };
 
-module.exports = { tiersOf, isOnDay, describeCombo, isWorthIt, priceCart, suggestCombo };
+module.exports = { tiersOf, isOnDay, describeCombo, isWorthIt, share, priceCart, suggestCombo };

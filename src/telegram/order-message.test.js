@@ -24,6 +24,11 @@ test("the message has all the shop needs to call, send and pass on the link", ()
   assert.doesNotMatch(fromBot, /Gọi khách|undefined/);
 });
 
+test("the colour stands behind the name, and a missing one cannot be overlooked", () => {
+  const message = orderMessage(order, [{ quantity: 2, name: "Đầu hươu", color: "đen" }, { quantity: 1, name: "Đầu hươu", color: null, needsColor: true }, ...lines]);
+  assert.match(message, /2 x Đầu hươu, màu đen\n1 x Đầu hươu, CHƯA CHỌN MÀU\n2 x Chai 700ml\n/);
+});
+
 test("a chosen day stands right under the title", () => {
   const booked = orderMessage({ ...order, shippingMethod: "GRAB", deliveryDay: { day: "2027-02-04", part: "morning", from: 8, until: 12 } }, lines);
   assert.match(booked, /^Đơn mới #ABC123 .*\nHẸN GIAO: Thứ Năm 4\/2, buổi sáng \(8h đến 12h\)\n2 x Chai/);

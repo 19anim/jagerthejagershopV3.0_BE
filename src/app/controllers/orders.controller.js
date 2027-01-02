@@ -7,6 +7,7 @@ const { estimateDelivery, readQuote, checkSlowOpen } = require("../../services/d
 const { readDeliveryDay } = require("../../services/schedule.service");
 const voucherService = require("../../services/voucher.service");
 const { priceLines } = require("../../services/offer.service");
+const { share } = require("../../services/offer.rules");
 const { newTrackingKey, setOrderStatus, setCarrierCode, trackOrder } = require("../../services/orderStatus.service");
 const { readGift, showCard } = require("../../services/gift.service");
 const { PAY_LATER, orderMessage, orderButtons } = require("../../telegram/order-message");
@@ -78,9 +79,29 @@ const loadLines = async (listItem) => {
       error.statusCode = 400;
       throw error;
     }
-    return { item, quantity, name: product.name, price: product.priceInInteger, quantityPrices: product.quantityPrices, category: product.category };
+    return { item, quantity, name: product.name, price: product.priceInInteger, quantityPrices: product.quantityPrices, category: product.category, colors: product.colors };
   });
 };
+
+// Prices and stock count a product as one, whatever its colours. For the order and the shop it is one line per colour.
+// A buyer has to choose; an order the shop makes in Telegram may leave it open.
+const splitByColor = (lines, items, mustChoose) =>
+  lines.flatMap((line) => {
+    const { colors, ...rest } = line;
+    if (!colors?.length) return [rest];
+    const quantities = new Map();
+    for (const { quantity, color } of items.filter(({ _id }) => String(_id) === String(line.item))) {
+      const chosen = colors.includes(color) ? color : null;
+      if (!chosen && mustChoose) {
+        const error = new Error(`Vui lòng chọn màu cho ${line.name}.`);
+        error.statusCode = 400;
+        throw error;
+      }
+      quantities.set(chosen, (quantities.get(chosen) || 0) + Number(quantity));
+    }
+    const amounts = share(line.amount, [...quantities.values()]);
+    return [...quantities].map(([color, quantity], i) => ({ ...rest, quantity, color, needsColor: !color, amount: amounts[i] }));
+  });
 
 // `goods` is what the goods cost after combos and quantity prices.
 const computeTotal = (goods, shippingFee, discountType, discountValue) => {
@@ -129,6 +150,7 @@ const createOrder = async ({
 
     const listItem = normalizeInventoryItems(items);
     const { lines, offers, subtotal, discount: offerDiscount, total: goods } = await priceLines(await loadLines(listItem));
+    const colorLines = splitByColor(lines, items, source === "WEB");
     if (voucherId) redeemed = await voucherService.redeem({ voucherId, user, phoneNumber, lines, shippingFee });
     const voucherCode = redeemed?.voucher.code || null;
     const voucherDiscount = redeemed?.amount || 0;
@@ -147,7 +169,7 @@ const createOrder = async ({
       ward,
       district,
       city,
-      items: lines.map(({ item, quantity, price, amount: paid }) => ({ item, quantity, price, amount: paid })),
+      items: colorLines.map(({ item, quantity, price, amount: paid, color }) => ({ item, quantity, price, amount: paid, color: color || undefined })),
       subtotal,
       offerDiscount,
       offers,
@@ -181,7 +203,7 @@ const createOrder = async ({
       const bot = new TelegramBot(process.env.TELEGRAM_BOT_TOKEN);
       const options = { reply_markup: orderButtons(savedOrder, DEFAULT_ORDER_STATUS), disable_web_page_preview: true };
       // The phone number as it was typed: the saved one is a number without its first 0.
-      bot.sendMessage(process.env.TELEGRAM_CHAT_ID_1, orderMessage({ ...savedOrder.toObject(), phoneNumber }, lines), options).catch((error) => {
+      bot.sendMessage(process.env.TELEGRAM_CHAT_ID_1, orderMessage({ ...savedOrder.toObject(), phoneNumber }, colorLines), options).catch((error) => {
         console.error("Telegram order notification failed:", error.message);
       });
     }

@@ -61,6 +61,8 @@ const productSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    // The colours a buyer picks from, in the order they are shown. Stock and price are shared by all of them.
+    colors: [String],
     // What one bottle costs from this many on. Only the offers page writes it.
     quantityPrices: [{ _id: false, from: Number, price: Number }],
   },

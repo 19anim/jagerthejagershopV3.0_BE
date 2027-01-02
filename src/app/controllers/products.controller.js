@@ -6,6 +6,21 @@ const { resolveAssetImage, resolveActiveImagesByAssetIds } = require("../../serv
 const { withRatings } = require("../../services/review.service");
 const slugify = require("slugify");
 
+const MAX_COLORS = 12;
+const COLOR_LENGTH = 30;
+
+// "đen, bạc" from the admin form, or a list. An empty one takes the colours away.
+const cleanColors = (value) => {
+  const names = (Array.isArray(value) ? value : String(value ?? "").split(",")).map((name) => String(name).replace(/\s+/g, " ").trim()).filter(Boolean);
+  const colors = names.filter((name, i) => names.findIndex((other) => other.toLowerCase() === name.toLowerCase()) === i);
+  if (colors.length > MAX_COLORS || colors.some((name) => name.length > COLOR_LENGTH)) {
+    const error = new Error(`Mỗi sản phẩm có tối đa ${MAX_COLORS} màu, tên màu tối đa ${COLOR_LENGTH} ký tự.`);
+    error.statusCode = 400;
+    throw error;
+  }
+  return colors;
+};
+
 const normalizeProductFields = (body) => {
   const product = { ...body };
   const numericFields = ["priceInInteger", "soldAmount", "stock"];
@@ -18,6 +33,7 @@ const normalizeProductFields = (body) => {
     product.isBestSeller = product.isBestSeller === true || product.isBestSeller === "true";
   }
 
+  if (product.colors !== undefined) product.colors = cleanColors(product.colors);
   if (!product.description) delete product.description;
   if (!product.category) delete product.category;
   if (product.name) product.slug = slugify(product.name, { lower: true });

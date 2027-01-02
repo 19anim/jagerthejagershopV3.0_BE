@@ -37,6 +37,8 @@ const offerLines = ({ offers = [] }) =>
   offers.map(({ kind, name, count, from, saving }) =>
     `${kind === "COMBO" ? `${/^combo\s/i.test(name) ? "" : "Combo "}${name}${count > 1 ? ` x${count}` : ""}` : `Giá từ ${from} chai, ${name}`}: -${saving.toLocaleString("vi-VN")} VNĐ`);
 
+const colorText = ({ color, needsColor }) => (color ? `, màu ${color}` : needsColor ? ", CHƯA CHỌN MÀU" : "");
+
 const orderMessage = (order, lines, now = new Date()) => {
   const { userName, isGuess, total, paymentMethod, receipentName, phoneNumber, address, ward, city, source, trackingKey, gift, deliveryDay } = order;
   const { shippingFee, shippingPending, discountType, discountValue, voucherCode, voucherDiscount } = order;
@@ -45,7 +47,7 @@ const orderMessage = (order, lines, now = new Date()) => {
   return [
     `Đơn mới #${orderCode(order)}${isWeb ? ` (${isGuess ? "khách vãng lai" : `tài khoản ${userName}`})` : " (tạo từ Telegram)"}`,
     deliveryDay && `HẸN GIAO: ${deliveryDayText(deliveryDay)}`,
-    ...lines.map(({ quantity, name }) => `${quantity} x ${name}`),
+    ...lines.map((line) => `${line.quantity} x ${line.name}${colorText(line)}`),
     ...offerLines(order),
     "",
     `Tổng: ${total} VNĐ`,
