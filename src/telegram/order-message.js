@@ -24,8 +24,14 @@ const sendWith = ({ shippingMethod, shippingGrams }, now) => {
   return null;
 };
 
+// What the shop has to know about a gift. Each on its own line, so nothing a buyer writes can look like another line.
+const giftLines = ({ gift }) =>
+  gift
+    ? ["", "QUÀ TẶNG, khách tự gửi thiệp Tết điện tử (shop không cần in)", `Thiệp gửi: ${gift.to}`, `Người tặng: ${gift.from}`, `Lời chúc: ${gift.wish.replace(/\n/g, " / ")}`]
+    : [];
+
 const orderMessage = (order, lines, now = new Date()) => {
-  const { userName, isGuess, total, paymentMethod, receipentName, phoneNumber, address, ward, city, source, trackingKey } = order;
+  const { userName, isGuess, total, paymentMethod, receipentName, phoneNumber, address, ward, city, source, trackingKey, gift } = order;
   const { shippingFee, shippingPending, discountType, discountValue, voucherCode, voucherDiscount } = order;
   const by = sendWith(order, now);
   const isWeb = source === "WEB";
@@ -39,9 +45,11 @@ const orderMessage = (order, lines, now = new Date()) => {
     voucherCode && `Mã ${voucherCode}: -${voucherDiscount.toLocaleString("vi-VN")} VNĐ`,
     paymentMethod === PAY_LATER ? "CHƯA THANH TOÁN, hẹn cách trả với khách" : `Thanh toán: ${PAYMENTS[paymentMethod] || paymentMethod}`,
     isWeb && "",
-    isWeb && `Gọi khách: ${receipentName} ${phoneNumber}`,
+    isWeb && gift?.phone && `Gọi người tặng: ${gift.from} ${gift.phone}`,
+    isWeb && (gift?.phone ? `Người nhận hàng (đừng gọi trước, để giữ bất ngờ): ${receipentName} ${phoneNumber}` : `Gọi khách: ${receipentName} ${phoneNumber}`),
     isWeb && `Địa chỉ: ${[address, ward, city].filter(Boolean).join(", ")}`,
     by && `Cách giao: ${by}`,
+    ...giftLines(order),
     trackingKey && `\nLink theo dõi để gửi khách:\n${trackingUrl(trackingKey)}`,
   ].filter((line) => typeof line === "string").join("\n");
 };
