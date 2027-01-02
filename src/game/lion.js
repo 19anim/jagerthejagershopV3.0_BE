@@ -6,6 +6,7 @@
 // `node scripts/sync-game-engine.mjs` and update the expected climbs in both repositories.
 // Lengths are millimetres, times are ticks.
 
+const RULES = 1; // goes up with every change that gives an old climb another score
 const TICKS_PER_SECOND = 60;
 const LIVES = 3;
 const JUMPS = 48;
@@ -374,15 +375,25 @@ const step = (game, input = NOTHING) => {
 // One touch as a whole number, so a climb is a rising list of them.
 const packInput = (tick, input) => tick * 4 + input;
 
-// Plays a whole climb from its seed and what the player touched.
-const replay = (seed, presses) => {
+// A climb that was made before, to be played again one tick at a time.
+const createReplay = (seed, presses) => {
   const game = createClimb(seed);
   let next = 0;
-  while (!game.over) {
-    const isNow = next < presses.length && presses[next] >> 2 === game.tick + 1;
-    step(game, isNow ? presses[next] & 3 : NOTHING);
-    if (isNow) next += 1;
-  }
+  return {
+    game,
+    advance: () => {
+      const isNow = next < presses.length && presses[next] >> 2 === game.tick + 1;
+      const events = step(game, isNow ? presses[next] & 3 : NOTHING);
+      if (isNow) next += 1;
+      return events;
+    },
+  };
+};
+
+// Plays a whole climb from its seed and what the player touched.
+const replay = (seed, presses) => {
+  const { game, advance } = createReplay(seed, presses);
+  while (!game.over) advance();
   return { score: game.score, ticks: game.tick };
 };
 
@@ -396,4 +407,4 @@ const isPressList = (presses) =>
 const dayOf = (now = Date.now()) => Math.floor((now + 7 * 3600000) / 86400000);
 const seedOfDay = (now = Date.now()) => Math.imul(dayOf(now), 0x9e3779b1) >>> 1;
 
-module.exports = { TICKS_PER_SECOND, LIVES, JUMPS, STAGES, MIN_JUMP, MAX_JUMP, STRETCH, PERFECT, EDGE, CLIMB_TAPS, CLIMB_TICKS, FALL_TICKS, TAP_TICKS, PARTY_AT, PARTY_JUMPS, BEAT, LEAD_BEATS, PLUCKS, PLUCK_GOOD, PLUCK_OK, PLUCK_TICKS, MAX_TICKS, NOTHING, LEFT, RIGHT, UP, stageOf, createClimb, driftAt, paceOf, reachAt, flightTicks, targetOf, envelopeTick, isBlocked, wouldHit, sinkLeft, beatAt, step, packInput, replay, isPressList, dayOf, seedOfDay };
+module.exports = { RULES, TICKS_PER_SECOND, LIVES, JUMPS, STAGES, MIN_JUMP, MAX_JUMP, STRETCH, PERFECT, EDGE, CLIMB_TAPS, CLIMB_TICKS, FALL_TICKS, TAP_TICKS, PARTY_AT, PARTY_JUMPS, BEAT, LEAD_BEATS, PLUCKS, PLUCK_GOOD, PLUCK_OK, PLUCK_TICKS, MAX_TICKS, NOTHING, LEFT, RIGHT, UP, stageOf, createClimb, driftAt, paceOf, reachAt, flightTicks, targetOf, envelopeTick, isBlocked, wouldHit, sinkLeft, beatAt, step, packInput, createReplay, replay, isPressList, dayOf, seedOfDay };

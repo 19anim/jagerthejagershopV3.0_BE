@@ -112,5 +112,6 @@ const finishRun = ({ run, presses }, now = Date.now()) => {
 };
 
 const readResult = (result) => read("result", result);
+const readRun = (run) => read("run", run);
 
-module.exports = { DEFAULT_CONFIG, readConfig, checkConfig, saveConfig, startRun, finishRun, readResult };
+module.exports = { DEFAULT_CONFIG, readConfig, checkConfig, saveConfig, startRun, finishRun, readResult, readRun };

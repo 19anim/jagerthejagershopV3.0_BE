@@ -3,6 +3,7 @@ const gameScoreModel = require("../../model/gameScore.model");
 const orderModel = require("../../model/order.model");
 const statusModel = require("../../model/status.model");
 const gameService = require("../../services/game.service");
+const challengeService = require("../../services/challenge.service");
 const { DAY_MS, fail, weekKey, weekStart, orderKey, newCode, discountFor, findByCode, usable } = require("../../services/voucher.service");
 const { normalizeInventoryItems, loadLines } = require("./orders.controller");
 
@@ -101,6 +102,31 @@ const saveScore = async ({ user, body }) => {
   return readBoard(user, game, now);
 };
 
+// A shared climb tells a friend's page every touch in it. Whoever hands those in as their own gets nothing.
+const finish = async ({ body }) => {
+  const done = gameService.finishRun(body || {});
+  const { id: runId, seed, game } = gameService.readRun(body.run);
+  if (game === "lion" && (await challengeService.isCopy({ seed, runId }, body.presses))) {
+    throw fail(409, "Lượt leo này trùng với một lượt đã được chia sẻ nên không được tính.");
+  }
+  return done;
+};
+
+const challenge = async ({ body, headers, ip }) => {
+  const { enabled } = await gameService.readConfig();
+  if (!enabled) throw fail(409, "Trò chơi đang tạm nghỉ.");
+  const { run, ...climb } = body || {};
+  let runId;
+  try {
+    const signed = run && gameService.readRun(run);
+    if (signed && signed.seed === climb.seed) runId = signed.id;
+  } catch (_error) {
+    // an old run is no reason not to share the climb
+  }
+  const address = String(headers["x-forwarded-for"] || ip).split(",")[0].trim();
+  return challengeService.createChallenge(climb, { address, runId });
+};
+
 const gameController = {
   getConfig: answer(async () => {
     const { enabled, theme, rewardsEnabled, voucherDays, orderBonus, tiers } = await gameService.readConfig();
@@ -121,7 +147,9 @@ const gameController = {
     if (!enabled) throw fail(409, "Trò chơi đang tạm nghỉ.");
     return gameService.startRun(undefined, body?.game);
   }),
-  finish: answer(async ({ body }) => gameService.finishRun(body || {})),
+  finish: answer(finish),
+  challenge: answer(challenge),
+  getChallenge: answer(async ({ params }) => challengeService.readChallenge(params.key)),
   claim: answer(claim),
   // Pages from before the lion game do not say which board they want.
   board: answer(async ({ user, query }) => readBoard(user, BOARD_GAMES.includes(query.game) ? query.game : BOARD_GAMES[0])),

@@ -10,6 +10,8 @@ router.get("/config/admin", requireAdmin, gameController.getAdminConfig);
 router.put("/config", requireAdmin, gameController.setConfig);
 router.post("/start", gameController.start);
 router.post("/finish", gameController.finish);
+router.post("/challenges", gameController.challenge);
+router.get("/challenges/:key", gameController.getChallenge);
 router.post("/claim", authenticateSession, gameController.claim);
 router.get("/board", optionalSession, gameController.board);
 router.post("/board", authenticateSession, gameController.saveScore);
