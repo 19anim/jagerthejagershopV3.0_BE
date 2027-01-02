@@ -33,7 +33,7 @@ const giftLines = ({ gift }) =>
 // Combos and quantity prices. The bottles themselves are in the list above, so the shop packs from that.
 const offerLines = ({ offers = [] }) =>
   offers.map(({ kind, name, count, from, saving }) =>
-    `${kind === "COMBO" ? `Combo ${name}${count > 1 ? ` x${count}` : ""}` : `Giá từ ${from} chai, ${name}`}: -${saving.toLocaleString("vi-VN")} VNĐ`);
+    `${kind === "COMBO" ? `${/^combo\s/i.test(name) ? "" : "Combo "}${name}${count > 1 ? ` x${count}` : ""}` : `Giá từ ${from} chai, ${name}`}: -${saving.toLocaleString("vi-VN")} VNĐ`);
 
 const orderMessage = (order, lines, now = new Date()) => {
   const { userName, isGuess, total, paymentMethod, receipentName, phoneNumber, address, ward, city, source, trackingKey, gift } = order;
