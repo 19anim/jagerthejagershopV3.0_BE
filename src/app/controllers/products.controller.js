@@ -3,6 +3,7 @@ const categoryModel = require("../../model/category.model");
 const productDescriptionModel = require("../../model/productDescription.model");
 const { destroyUploadedAsset } = require("../../utils/cloudinary.utils");
 const { resolveAssetImage, resolveActiveImagesByAssetIds } = require("../../services/asset.service");
+const { withRatings } = require("../../services/review.service");
 const slugify = require("slugify");
 
 const normalizeProductFields = (body) => {
@@ -55,11 +56,13 @@ const withLiveImages = async (productsOrProduct) => {
   return isArray ? list.map(overlay) : overlay(list[0]);
 };
 
+const forShop = async (products) => withRatings(await withLiveImages(products));
+
 const ProductController = {
   getAllProducts: async (_req, res) => {
     try {
       const products = await productModel.find().populate(["category", "description"]).lean();
-      return res.status(200).json(await withLiveImages(products));
+      return res.status(200).json(await forShop(products));
     } catch (error) {
       return res.status(500).json(error);
     }
@@ -75,7 +78,7 @@ const ProductController = {
         .limit(limit)
         .populate(["category", "description"])
         .lean();
-      return res.status(200).json(await withLiveImages(products));
+      return res.status(200).json(await forShop(products));
     } catch (error) {
       return res.status(500).json(error);
     }
@@ -85,7 +88,7 @@ const ProductController = {
     try {
       const product = await productModel.findById(req.params.id).populate(["category", "description"]).lean();
       if (!product) return res.status(404).json({ errorMessage: "Không tìm thấy sản phẩm." });
-      return res.status(200).json(await withLiveImages(product));
+      return res.status(200).json((await forShop([product]))[0]);
     } catch (error) {
       return res.status(500).json(error);
     }
@@ -95,7 +98,7 @@ const ProductController = {
     try {
       const product = await productModel.findOne({ slug: req.params.slug }).populate(["category", "description"]).lean();
       if (!product) return res.status(404).json({ errorMessage: "Không tìm thấy sản phẩm." });
-      return res.status(200).json(await withLiveImages(product));
+      return res.status(200).json((await forShop([product]))[0]);
     } catch (error) {
       return res.status(500).json(error);
     }
@@ -107,7 +110,7 @@ const ProductController = {
         .find({ category: req.params.categoryId })
         .populate(["category", "description"])
         .lean();
-      return res.status(200).json(await withLiveImages(products));
+      return res.status(200).json(await forShop(products));
     } catch (error) {
       return res.status(500).json(error);
     }
