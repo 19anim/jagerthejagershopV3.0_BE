@@ -29,6 +29,14 @@ test("a product can be added before it has a photo", async () => {
   assert.equal(data.priceInInteger, 100000);
 });
 
+test("colours come from the form as one text, and an empty one takes them away", async () => {
+  const colors = async (value) => [...(await call(products.addAProduct, { ...GLASS, colors: value })).data.colors];
+  assert.deepEqual(await colors(" đen, bạc,,Đen ,  vàng   đồng"), ["đen", "bạc", "vàng đồng"]);
+  assert.deepEqual(await colors(""), []);
+  assert.deepEqual([...(await call(products.addAProduct, GLASS)).data.colors], []);
+  assert.equal((await call(products.addAProduct, { ...GLASS, colors: "x".repeat(31) })).status, 400);
+});
+
 test("a product still needs a price", async () => {
   const { priceInInteger, ...noPrice } = GLASS;
   assert.equal((await call(products.addAProduct, noPrice)).status, 500);

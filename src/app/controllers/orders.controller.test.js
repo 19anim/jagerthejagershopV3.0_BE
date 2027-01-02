@@ -205,3 +205,38 @@ test("a code for 10% counts on what is left after the combo", async () => {
   assert.equal(r.statusCode, 200, r.body?.errorMessage);
   assert.deepEqual([saved[0].voucherDiscount, saved[0].offerDiscount, saved[0].total], [91000, 30000, "851.000"]);
 });
+
+const stag = { _id: productId, name: "Đầu hươu sừng to", priceInInteger: 110000, category: null, stock: 5, colors: ["đen", "bạc"] };
+const inColor = (color, quantity) => ({ _id: productId, quantity, color });
+
+test("each colour is a line of its own, and the stock is taken once for all of them", async () => {
+  const reserved = [];
+  const items = [inColor("đen", 2), inColor("bạc", 1), inColor("đen", 1)];
+  const { r, saved } = await place({ items }, { products: [stag], reserved });
+  assert.equal(r.statusCode, 200);
+  assert.deepEqual(saved[0].toObject().items.map(({ color, quantity, price, amount }) => [color, quantity, price, amount]), [["đen", 3, 110000, 330000], ["bạc", 1, 110000, 110000]]);
+  assert.deepEqual(reserved, [[productId, -4]]);
+});
+
+test("a quantity price counts all colours together, and the lines add up to what is paid", async () => {
+  const cheaper = { ...stag, quantityPrices: [{ from: 3, price: 100001 }] };
+  const { saved } = await place({ items: [inColor("đen", 2), inColor("bạc", 1)] }, { products: [cheaper] });
+  const order = saved[0].toObject();
+  assert.equal(order.items.reduce((sum, { amount }) => sum + amount, 0), 300003);
+  assert.equal(order.total, "332.003");
+});
+
+test("a colour that is missing or not sold stops the order before the stock", async () => {
+  for (const color of [undefined, "", "tím"]) {
+    const reserved = [];
+    const { r, saved } = await place({ items: [inColor(color, 1)] }, { products: [stag], reserved });
+    assert.equal(r.statusCode, 400);
+    assert.match(r.body.errorMessage, /chọn màu cho Đầu hươu sừng to/);
+    assert.deepEqual([saved.length, reserved.length], [0, 0]);
+  }
+});
+
+test("a colour sent for a product without colours is not kept", async () => {
+  const { saved } = await place({ items: [inColor("đen", 1)] });
+  assert.equal(saved[0].toObject().items[0].color, undefined);
+});

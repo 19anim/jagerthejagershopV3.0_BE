@@ -44,6 +44,8 @@ const OrderSchema = new mongoose.Schema(
           ref: "Products",
         },
         quantity: Number,
+        // Only for a product that comes in several: each colour is a line of its own.
+        color: String,
         // The price of one when it was ordered, and what was paid for the line after combos and quantity prices.
         // Orders from before the combos have neither.
         price: Number,
