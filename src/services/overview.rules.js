@@ -1,7 +1,7 @@
 const { WARDS, PROVINCES } = require("./delivery.service");
 const { fail } = require("./voucher.service");
 const { orderCode } = require("./orderStatus.service");
-const { DAY_MS, dayKey, monthKey, dayStart, monthStart, shiftMonth } = require("../utils/vnTime.utils");
+const { DAY_MS, dayKey, monthKey, dayStart, monthStart, addDays, shiftMonth } = require("../utils/vnTime.utils");
 
 // What the numbers of the overview mean, in one place. The page repeats this in small words.
 //
@@ -158,7 +158,7 @@ const salesOf = (orders, period) => {
 };
 
 // Why an order needs the shop now, or nothing. `since` is when it reached its status; older orders did not write that down.
-const reasonsOf = ({ statusName, createdAt, history = [], shippingMethod, shippingPending }, now) => {
+const reasonsOf = ({ statusName, createdAt, history = [], shippingMethod, shippingPending, deliveryDay }, now) => {
   const since = statusName === "CREATED" ? createdAt : history.at(-1)?.at || null;
   const age = now - (since || createdAt);
   const dueAt = shippingMethod === "GRAB_4H" ? new Date(createdAt.getTime() + SLOW_MS) : null;
@@ -168,7 +168,8 @@ const reasonsOf = ({ statusName, createdAt, history = [], shippingMethod, shippi
   if (dueAt && now - dueAt < DAY_MS) add("SLOW", dueAt - now < LATE.SLOW_LEFT);
   if (statusName === "CREATED") add("CALL", age > LATE.CALL);
   if (shippingPending && statusName !== "SHIPPING") add("FEE", false);
-  if (statusName !== "CREATED" && age > (statusName === "SHIPPING" && shippingMethod === "GHN" ? LATE.STUCK_GHN : LATE.STUCK)) add("STUCK", true);
+  // An order for a later day is not stuck while it waits for it; `dueOf` watches the day.
+  if (!deliveryDay && statusName !== "CREATED" && age > (statusName === "SHIPPING" && shippingMethod === "GHN" ? LATE.STUCK_GHN : LATE.STUCK)) add("STUCK", true);
   return { reasons, isUrgent, since, dueAt };
 };
 
@@ -178,17 +179,36 @@ const byPressing = (a, b) => {
   return one[0] - two[0] || one[1] - two[1] || one[2] - two[2];
 };
 
+const rowOf = (order) => ({
+  id: String(order._id), code: orderCode(order), status: order.statusName, createdAt: order.createdAt, deliveryDay: order.deliveryDay || null,
+  money: moneyOf(order), isFeeMissing: Boolean(order.shippingPending), pieces: sum(order.items || [], ({ quantity }) => quantity || 0),
+  area: areaOf(order), method: order.shippingMethod || null,
+});
+
+// The open orders a buyer wants today or tomorrow, and those whose day has passed. One presses when its day is over, or
+// when its part of today has begun and it is not on its way.
+const dueOf = (open, now) => {
+  const today = dayKey(now);
+  const tomorrow = addDays(today, 1);
+  const hour = (now - dayStart(today)) / HOUR_MS;
+  return open.filter(({ deliveryDay }) => deliveryDay && deliveryDay.day <= tomorrow)
+    .map((order) => {
+      const { day, from } = order.deliveryDay;
+      const when = day < today ? "LATE" : day === today ? "TODAY" : "TOMORROW";
+      return { ...rowOf(order), when, isUrgent: when === "LATE" || (when === "TODAY" && hour >= from && order.statusName !== "SHIPPING") };
+    })
+    .sort((a, b) => a.deliveryDay.day.localeCompare(b.deliveryDay.day) || a.deliveryDay.from - b.deliveryDay.from || a.createdAt - b.createdAt);
+};
+
 const todoOf = (orders, now = new Date()) => {
-  const all = orders.filter(({ statusName }) => !["COMPLETED", "CANCELLED"].includes(statusName)).map((order) => ({
-    id: String(order._id), code: orderCode(order), status: order.statusName, createdAt: order.createdAt, ...reasonsOf(order, now),
-    money: moneyOf(order), isFeeMissing: Boolean(order.shippingPending), pieces: sum(order.items || [], ({ quantity }) => quantity || 0),
-    area: areaOf(order), method: order.shippingMethod || null,
-  })).filter(({ reasons }) => reasons.length > 0);
-  const isOld = ({ createdAt }) => now - createdAt > OLD_MS;
+  const open = orders.filter(({ statusName }) => !["COMPLETED", "CANCELLED"].includes(statusName));
+  const all = open.map((order) => ({ ...rowOf(order), ...reasonsOf(order, now) })).filter(({ reasons }) => reasons.length > 0);
+  // Ordered long ahead is not forgotten: its time runs from the chosen day.
+  const isOld = ({ createdAt, deliveryDay }) => now - Math.max(createdAt, deliveryDay ? dayStart(deliveryDay.day) : 0) > OLD_MS;
   const fresh = all.filter((row) => !isOld(row)).sort(byPressing);
   const old = all.filter(isOld).sort((a, b) => b.createdAt - a.createdAt);
   return {
-    count: fresh.length, urgent: fresh.filter(({ isUrgent }) => isUrgent).length,
+    due: dueOf(open, now), count: fresh.length, urgent: fresh.filter(({ isUrgent }) => isUrgent).length,
     orders: fresh.slice(0, MAX_ROWS), old: { count: old.length, orders: old.slice(0, MAX_ROWS) },
   };
 };

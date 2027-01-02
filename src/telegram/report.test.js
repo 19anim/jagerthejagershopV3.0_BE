@@ -89,4 +89,7 @@ test("the report names what is waiting, in few lines", () => {
   assert.match(text, /… và 2 mục nữa/);
   assert.match(text, /1 đơn quá 30 ngày chưa đóng/);
   assert.match(text, /\/admin$/);
+  assert.doesNotMatch(text, /Hẹn giao/);
+  const booked = order("a6", "2027-01-01T09:00:00", { statusName: "CONFIRMED", deliveryDay: { day: "2027-01-03", part: "morning", from: 8, until: 12 } });
+  assert.match(reportMessage({ now, todo: { ...todoOf([booked], now), stock: [] }, periods: [] }), /Hẹn giao:\n• #0000A6: ngày mai, Chủ Nhật 3\/1, buổi sáng \(8h đến 12h\), Đã xác nhận/);
 });

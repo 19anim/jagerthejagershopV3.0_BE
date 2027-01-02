@@ -1,4 +1,5 @@
 const { deliveryConfig, saveRates, estimateDelivery, signQuote } = require("../../services/delivery.service");
+const { loadSchedule, currentSchedule, saveSchedule } = require("../../services/schedule.service");
 
 const answer = (work) => async (req, res) => {
   try {
@@ -16,8 +17,12 @@ const deliveryController = {
     const { items } = req.body;
     const { slow, ...fast } = await estimateDelivery(req.body, items);
     const option = (delivery) => ({ deliveryPrice: delivery.fee ?? 0, isPending: delivery.fee === null, by: delivery.by, grams: delivery.grams, quote: signQuote(delivery, req.body, items) });
-    return { ...option(fast), slow: slow ? { ...option(slow), open: slow.open, from: slow.from, until: slow.until } : null };
+    return { ...option(fast), slow: slow ? { ...option(slow), open: slow.open, isDayOff: slow.isDayOff, from: slow.from, until: slow.until } : null };
   }),
+  // What buyers may choose now, and what the owner has typed in.
+  schedule: answer(() => currentSchedule()),
+  scheduleSettings: answer(() => loadSchedule()),
+  saveSchedule: answer((req) => saveSchedule(req.body)),
 };
 
 module.exports = deliveryController;
