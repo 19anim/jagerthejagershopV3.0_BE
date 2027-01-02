@@ -6,6 +6,7 @@ const productModel = require("../../model/product.model");
 const { estimateDelivery, readQuote, checkSlowOpen } = require("../../services/delivery.service");
 const voucherService = require("../../services/voucher.service");
 const { newTrackingKey, setOrderStatus, setCarrierCode, trackOrder } = require("../../services/orderStatus.service");
+const { readGift, showCard } = require("../../services/gift.service");
 const { PAY_LATER, orderMessage, orderButtons } = require("../../telegram/order-message");
 const DEFAULT_ORDER_STATUS = "CREATED";
 const ADMIN_ROLE = "ADMIN";
@@ -114,6 +115,7 @@ const createOrder = async ({
   discountValue = 0,
   voucherId = null,
   user = null,
+  gift = null,
   source = "WEB",
 }) => {
   let reservedItems = [];
@@ -158,6 +160,7 @@ const createOrder = async ({
       source,
       status: defaultStatusDocument._id,
       trackingKey: newTrackingKey(),
+      gift: gift || undefined,
     });
 
     reservedItems = await reserveInventory(listItem);
@@ -251,6 +254,16 @@ const orderController = {
       return res.status(error.statusCode || 500).json({ errorMessage: error.statusCode ? error.message : "Không tải được đơn hàng." });
     }
   },
+  // The card of a gift, for whoever has its link.
+  getCard: async (req, res) => {
+    res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" });
+    try {
+      return res.status(200).json(await showCard(req.params.key));
+    } catch (error) {
+      if (!error.statusCode) console.error("Showing a card failed:", error.message);
+      return res.status(error.statusCode || 500).json({ errorMessage: error.statusCode ? error.message : "Không tải được tấm thiệp." });
+    }
+  },
   placeOrderAndSendMessage: async (req, res) => {
     try {
       // Get data from request body
@@ -265,6 +278,7 @@ const orderController = {
       if (!receipentName || !address || !ward || !/^\+?\d{9,12}$/.test(phoneNumber)) {
         return res.status(400).json({ errorMessage: "Vui lòng nhập tên, số điện thoại và địa chỉ nhận hàng." });
       }
+      const gift = readGift(order.gift);
       const { by, fee, grams } = deliveryQuote ? readQuote(deliveryQuote, userInfor, items) : await estimateDelivery(userInfor, items);
       await checkSlowOpen(by);
 
@@ -286,6 +300,7 @@ const orderController = {
         shippingGrams: grams,
         voucherId,
         user: req.user,
+        gift,
         source: "WEB",
       });
       res.status(200).json(savedOrder);
