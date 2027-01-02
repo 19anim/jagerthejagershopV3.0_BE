@@ -41,8 +41,16 @@ const OrderSchema = new mongoose.Schema(
           ref: "Products",
         },
         quantity: Number,
+        // The price of one when it was ordered, and what was paid for the line after combos and quantity prices.
+        // Orders from before the combos have neither.
+        price: Number,
+        amount: Number,
       },
     ],
+    // The goods at their own prices, and what combos and quantity prices took off.
+    subtotal: { type: Number, default: null },
+    offerDiscount: { type: Number, default: 0 },
+    offers: [{ _id: false, kind: { type: String, enum: ["COMBO", "QUANTITY"] }, ref: String, name: String, count: Number, from: Number, unitPrice: Number, saving: Number }],
     total: {
       type: String,
     },

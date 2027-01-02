@@ -5,6 +5,7 @@ const statusModel = require("../../model/status.model");
 const gameService = require("../../services/game.service");
 const challengeService = require("../../services/challenge.service");
 const { DAY_MS, fail, weekKey, weekStart, orderKey, newCode, discountFor, findByCode, usable } = require("../../services/voucher.service");
+const { priceLines } = require("../../services/offer.service");
 const { normalizeInventoryItems, loadLines } = require("./orders.controller");
 
 const DUPLICATE_KEY = 11000;
@@ -127,6 +128,9 @@ const challenge = async ({ body, headers, ip }) => {
   return challengeService.createChallenge(climb, { address, runId });
 };
 
+// The goods of a cart at what they cost after combos and quantity prices.
+const pricedLines = async (items) => (await priceLines(await loadLines(normalizeInventoryItems(items)))).lines;
+
 const gameController = {
   getConfig: answer(async () => {
     const { enabled, theme, rewardsEnabled, voucherDays, orderBonus, tiers } = await gameService.readConfig();
@@ -164,14 +168,14 @@ const gameController = {
     const { code, items, shippingFee } = body || {};
     const voucher = await findByCode(user, code);
     if (!Array.isArray(items) || items.length === 0) throw fail(400, "Giỏ hàng đang trống.");
-    const lines = await loadLines(normalizeInventoryItems(items));
+    const lines = await pricedLines(items);
     const { amount, reason } = discountFor(voucher, { lines, shippingFee: Number(shippingFee) || 0 });
     return { ...toVoucher(voucher), discount: amount, reason };
   }),
   forCart: answer(async ({ user, body }) => {
     const { items, shippingFee } = body || {};
     if (!Array.isArray(items) || items.length === 0) return [];
-    const lines = await loadLines(normalizeInventoryItems(items));
+    const lines = await pricedLines(items);
     const vouchers = await voucherModel.find(usable(user)).lean();
     return vouchers
       .map((voucher) => {

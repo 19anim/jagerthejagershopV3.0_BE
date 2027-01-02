@@ -5,6 +5,7 @@ const statusModel = require("../../model/status.model");
 const productModel = require("../../model/product.model");
 const { estimateDelivery, readQuote, checkSlowOpen } = require("../../services/delivery.service");
 const voucherService = require("../../services/voucher.service");
+const { priceLines } = require("../../services/offer.service");
 const { newTrackingKey, setOrderStatus, setCarrierCode, trackOrder } = require("../../services/orderStatus.service");
 const { readGift, showCard } = require("../../services/gift.service");
 const { PAY_LATER, orderMessage, orderButtons } = require("../../telegram/order-message");
@@ -76,24 +77,24 @@ const loadLines = async (listItem) => {
       error.statusCode = 400;
       throw error;
     }
-    return { item, quantity, name: product.name, price: product.priceInInteger, category: product.category };
+    return { item, quantity, name: product.name, price: product.priceInInteger, quantityPrices: product.quantityPrices, category: product.category };
   });
 };
 
-const computeTotal = (lines, shippingFee, discountType, discountValue) => {
-  const subtotal = lines.reduce((sum, line) => sum + line.price * line.quantity, 0);
+// `goods` is what the goods cost after combos and quantity prices.
+const computeTotal = (goods, shippingFee, discountType, discountValue) => {
   let discountAmount = 0;
   if (discountType === "FLAT") discountAmount = discountValue;
-  if (discountType === "PERCENT") discountAmount = Math.round((subtotal * discountValue) / 100);
+  if (discountType === "PERCENT") discountAmount = Math.round((goods * discountValue) / 100);
 
-  return Math.max(subtotal - discountAmount, 0) + (shippingFee || 0);
+  return Math.max(goods - discountAmount, 0) + (shippingFee || 0);
 };
 
 // "560.000" and "560,000" are both 560000.
 const digits = (value) => Number(String(value).replace(/\D/g, ""));
 
 // Shared order-creation flow used by both the website checkout and the Telegram bot.
-// The total is always computed here, from product prices, shippingFee and discount. `expectedTotal` is
+// The total is always computed here, from product prices, the shop's offers, shippingFee and discount. `expectedTotal` is
 // what the buyer saw: when it differs, the order is refused instead of charging something else.
 const createOrder = async ({
   userName,
@@ -125,11 +126,11 @@ const createOrder = async ({
     const defaultStatusDocument = await statusModel.findOne({ statusName: DEFAULT_ORDER_STATUS });
 
     const listItem = normalizeInventoryItems(items);
-    const lines = await loadLines(listItem);
+    const { lines, offers, subtotal, discount: offerDiscount, total: goods } = await priceLines(await loadLines(listItem));
     if (voucherId) redeemed = await voucherService.redeem({ voucherId, user, phoneNumber, lines, shippingFee });
     const voucherCode = redeemed?.voucher.code || null;
     const voucherDiscount = redeemed?.amount || 0;
-    const amount = Math.max(computeTotal(lines, shippingFee, discountType, discountValue) - voucherDiscount, 0);
+    const amount = Math.max(computeTotal(goods, shippingFee, discountType, discountValue) - voucherDiscount, 0);
     if (expectedTotal !== undefined && expectedTotal !== null && digits(expectedTotal) !== amount) {
       const error = new Error("Giá vừa thay đổi. Vui lòng tải lại trang và kiểm tra giỏ hàng.");
       error.statusCode = 409;
@@ -144,7 +145,10 @@ const createOrder = async ({
       ward,
       district,
       city,
-      items: listItem,
+      items: lines.map(({ item, quantity, price, amount: paid }) => ({ item, quantity, price, amount: paid })),
+      subtotal,
+      offerDiscount,
+      offers,
       total,
       userName,
       isGuess,
@@ -314,3 +318,4 @@ module.exports = orderController;
 module.exports.createOrder = createOrder;
 module.exports.normalizeInventoryItems = normalizeInventoryItems;
 module.exports.loadLines = loadLines;
+module.exports.computeTotal = computeTotal;
