@@ -14,6 +14,9 @@ const GiftSchema = new mongoose.Schema(
   { _id: false }
 );
 
+// The day and the part of it a buyer chose, with the hours as they were shown then. See schedule.service.
+const DeliveryDaySchema = new mongoose.Schema({ day: String, part: String, from: Number, until: Number }, { _id: false });
+
 const OrderSchema = new mongoose.Schema(
   {
     receipentName: {
@@ -101,6 +104,8 @@ const OrderSchema = new mongoose.Schema(
     trackingKey: { type: String, unique: true, sparse: true },
     // Only there when the order was bought as a gift.
     gift: { type: GiftSchema, default: undefined },
+    // Only there when the buyer chose a day; without it the order goes out as soon as possible.
+    deliveryDay: { type: DeliveryDaySchema, default: undefined },
     // The parcel number at GHN.
     carrierCode: { type: String, default: null },
     // When the order reached each status after CREATED.

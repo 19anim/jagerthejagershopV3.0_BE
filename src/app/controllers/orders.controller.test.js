@@ -9,6 +9,7 @@ const productModel = require("../../model/product.model");
 const { ShopSetting } = require("../../model/shopSetting.model");
 const orderModel = require("../../model/order.model");
 const { signQuote } = require("../../services/delivery.service");
+const { DEFAULT_SCHEDULE, scheduleOf } = require("../../services/schedule.service");
 const { placeOrderAndSendMessage } = require("./orders.controller");
 const { addUser } = require("./users.controller");
 
@@ -64,6 +65,25 @@ test("a 4-hour order is refused outside its hours, even with a quote from before
   const late = await place(order);
   assert.equal(late.r.statusCode, 409);
   assert.equal(late.saved.length, 0);
+});
+
+test("a chosen day is saved with the order, and one that is not possible any more stops it before the stock", async () => {
+  const { days: [, tomorrow] } = scheduleOf({ ...DEFAULT_SCHEDULE, enabled: true });
+  const deliveryDay = { day: tomorrow.day, part: "morning", from: 8, until: 12 };
+  const store = (schedule) => { ShopSetting.findOne = () => ({ lean: async () => ({ schedule }) }); };
+  store({ enabled: true });
+  const { r, saved } = await place({ total: "892.000", deliveryDay });
+  assert.equal(r.statusCode, 200);
+  assert.deepEqual(saved[0].toObject().deliveryDay, deliveryDay);
+  store({ enabled: true, closed: [{ from: tomorrow.day, to: tomorrow.day }] });
+  const closed = await place({ total: "892.000", deliveryDay });
+  assert.equal(closed.r.statusCode, 409);
+  assert.match(closed.r.body.errorMessage, /Shop nghỉ/);
+  assert.equal(closed.saved.length, 0);
+  // As soon as possible still works, also from a page that does not know of days.
+  const plain = await place({ total: "892.000" });
+  assert.equal(plain.r.statusCode, 200);
+  assert.ok(!("deliveryDay" in plain.saved[0].toObject()));
 });
 
 test("a gift is saved with its card, and an order without one has none", async () => {
