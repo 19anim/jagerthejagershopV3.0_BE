@@ -13,6 +13,7 @@ const overviewRouter = require("../routes/overview.route");
 const reviewsRouter = require("../routes/reviews.route");
 const offersRouter = require("../routes/offers.route");
 const enquiriesRouter = require("../routes/enquiries.route");
+const cardsRouter = require("../routes/cards.route");
 
 const route = (app) => {
   app.get("/health", (req, res) => {
@@ -33,6 +34,7 @@ const route = (app) => {
   app.use("/api/reviews", reviewsRouter);
   app.use("/api/offers", offersRouter);
   app.use("/api/enquiries", enquiriesRouter);
+  app.use("/api/cards", cardsRouter);
   app.use("/", (req, res) => {
     res.send("Index page");
   });

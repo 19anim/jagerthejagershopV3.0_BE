@@ -157,4 +157,4 @@ const saveSchedule = async (body) => {
   return schedule;
 };
 
-module.exports = { DEFAULT_SCHEDULE, loadSchedule, isDayOff, scheduleOf, currentSchedule, deliveryDayText, readDeliveryDay, saveSchedule };
+module.exports = { TET, DEFAULT_SCHEDULE, loadSchedule, isDayOff, scheduleOf, currentSchedule, deliveryDayText, readDeliveryDay, saveSchedule };
