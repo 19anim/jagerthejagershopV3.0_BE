@@ -10,6 +10,7 @@ const assetsRouter = require("../routes/assets.route");
 const settingsRouter = require("../routes/settings.route");
 const gameRouter = require("../routes/game.route");
 const overviewRouter = require("../routes/overview.route");
+const reviewsRouter = require("../routes/reviews.route");
 const offersRouter = require("../routes/offers.route");
 const enquiriesRouter = require("../routes/enquiries.route");
 
@@ -29,6 +30,7 @@ const route = (app) => {
   app.use("/api/settings", settingsRouter);
   app.use("/api/game", gameRouter);
   app.use("/api/overview", overviewRouter);
+  app.use("/api/reviews", reviewsRouter);
   app.use("/api/offers", offersRouter);
   app.use("/api/enquiries", enquiriesRouter);
   app.use("/", (req, res) => {

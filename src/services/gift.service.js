@@ -46,4 +46,4 @@ const showCard = async (key) => {
   return { to, from, wish, design, year: cardYear(order.createdAt) };
 };
 
-module.exports = { DESIGNS, LIMITS, cleanLine, readGift, showCard, cardYear };
+module.exports = { DESIGNS, LIMITS, cleanLine, cleanWish, readGift, showCard, cardYear };

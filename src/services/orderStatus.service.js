@@ -85,7 +85,7 @@ const trackOrder = async (key) => {
   return {
     code: orderCode(order), status: order.status?.[0]?.statusName || "CREATED", createdAt,
     history: history.map(({ status, at }) => ({ status, at })),
-    items: items.map(({ item, quantity }) => ({ item, quantity })),
+    items: items.map(({ item, quantity, price }) => ({ item, quantity, price })),
     total, paymentMethod, receipentName, phone: maskPhone(gift?.phone || phoneNumber), ward, city,
     shippingFee, shippingPending, shippingMethod, carrierCode: carrierCode || null, voucherCode, voucherDiscount, deliveryDay: deliveryDay || null,
     offers: offers.map(({ kind, name, count, from, saving }) => ({ kind, name, count, from, saving })),
@@ -93,4 +93,4 @@ const trackOrder = async (key) => {
   };
 };
 
-module.exports = { ORDER_STATUSES, newTrackingKey, trackingUrl, orderCode, setOrderStatus, setCarrierCode, maskPhone, trackOrder };
+module.exports = { ORDER_STATUSES, SHOP_URL, TRACKING_KEY, newTrackingKey, trackingUrl, orderCode, setOrderStatus, setCarrierCode, maskPhone, trackOrder };
