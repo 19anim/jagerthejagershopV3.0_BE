@@ -98,5 +98,9 @@ const OrderSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+// The overview looks up orders by day, and those still open.
+OrderSchema.index({ createdAt: 1 });
+OrderSchema.index({ status: 1 });
+
 const Order = mongoose.model("Orders", OrderSchema);
 module.exports = Order;
