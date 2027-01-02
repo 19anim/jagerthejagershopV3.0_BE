@@ -81,13 +81,13 @@ const trackOrder = async (key) => {
     (await orderModel.findOne({ trackingKey: String(key) }).populate("status").populate({ path: "items.item", select: "name vol image priceInInteger" }).lean());
   if (!order) throw fail(404, "Không tìm thấy đơn hàng.");
   const { createdAt, history = [], items, total, paymentMethod, ward, city, receipentName, phoneNumber } = order;
-  const { shippingFee, shippingPending, shippingMethod, carrierCode, voucherCode, voucherDiscount, gift } = order;
+  const { shippingFee, shippingPending, shippingMethod, carrierCode, voucherCode, voucherDiscount, gift, deliveryDay } = order;
   return {
     code: orderCode(order), status: order.status?.[0]?.statusName || "CREATED", createdAt,
     history: history.map(({ status, at }) => ({ status, at })),
     items: items.map(({ item, quantity }) => ({ item, quantity })),
     total, paymentMethod, receipentName, phone: maskPhone(gift?.phone || phoneNumber), ward, city,
-    shippingFee, shippingPending, shippingMethod, carrierCode: carrierCode || null, voucherCode, voucherDiscount,
+    shippingFee, shippingPending, shippingMethod, carrierCode: carrierCode || null, voucherCode, voucherDiscount, deliveryDay: deliveryDay || null,
     gift: gift ? { key: gift.key, to: gift.to, from: gift.from, wish: gift.wish, design: gift.design } : null,
   };
 };
